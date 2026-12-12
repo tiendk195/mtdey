@@ -1,0 +1,22 @@
+# Render Blueprint — MTDEY
+# Site tĩnh thuần (HTML/CSS/JS, không build, không backend): trình duyệt của khách
+# gọi thẳng nguồn phim phimapi.com / phim.nguonc.com (cả hai mở CORS: *)
+# và ảnh phimimg.com; video m3u8 cũng phát thẳng từ CDN phía khách.
+# → Không cần route rewrite nào (khác RedNight).
+# Đổi nguồn phim = sửa CFG.providers trong web/app.js rồi push (Render tự deploy lại).
+# .api-proxy chỉ dùng cho deploy nginx nội bộ, Render bỏ qua.
+services:
+  - type: web
+    name: mtdey
+    runtime: static
+    staticPublishPath: ./web
+    headers:
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache

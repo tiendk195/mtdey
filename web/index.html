@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>MTDEY — Phim chiếu rạp, phụ đề Việt</title>
+<meta name="description" content="MTDEY — kho phim lẻ, phim bộ, phim chiếu rạp từ mọi quốc gia, phụ đề Việt, xem online chất lượng cao, không cần đăng ký.">
+<meta name="theme-color" content="#0a0a0d">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=mtdey20261212">
+</head>
+<body>
+
+<header class="topbar" id="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#/" aria-label="MTDEY trang chủ">
+      <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect x="2" y="7" width="20" height="18" rx="3" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M22 13.5 29 9.5v13L22 18.5v-5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <circle cx="7" cy="12" r="1.6" fill="currentColor"/>
+        <circle cx="13" cy="12" r="1.6" fill="currentColor"/>
+        <circle cx="7" cy="20" r="1.6" fill="currentColor"/>
+        <circle cx="13" cy="20" r="1.6" fill="currentColor"/>
+      </svg>
+      <span class="brand-text">MT<em>DEY</em></span>
+    </a>
+
+    <nav class="mainnav" id="mainnav">
+      <a href="#/" data-nav="home">Trang chủ</a>
+      <a href="#/ds?type=phim-chieu-rap" data-nav="rap">Chiếu rạp</a>
+      <a href="#/ds?type=phim-le" data-nav="le">Phim lẻ</a>
+      <a href="#/ds?type=phim-bo" data-nav="bo">Phim bộ</a>
+      <a href="#/ds?type=hoat-hinh" data-nav="hh">Hoạt hình</a>
+    </nav>
+
+    <div class="searchwrap">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.9"/><path d="m16.5 16.5 4 4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+      <input id="search" type="search" placeholder="Tìm phim, diễn viên..." autocomplete="off" aria-label="Tìm phim">
+      <button id="searchBtn" class="search-go" aria-label="Tìm">Tìm</button>
+    </div>
+    <button class="burger" id="burger" aria-label="Menu">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main id="app">
+  <!-- HOME -->
+  <section class="view" id="view-home">
+    <div class="hero" id="hero">
+      <div class="hero-skeleton"></div>
+    </div>
+
+    <div class="filterbar" id="filterbar">
+      <div class="chips" id="typeChips"></div>
+      <div class="chips countries" id="countryChips"></div>
+    </div>
+
+    <div class="rails cont-rails" id="continueWrap" hidden>
+      <section class="rail-block">
+        <div class="rail-head"><h2>Xem tiếp</h2><button class="cont-clear" id="contClear">Xoá lịch sử</button></div>
+        <div class="rail" id="continueRail"></div>
+      </section>
+    </div>
+
+    <div id="rails" class="rails"></div>
+  </section>
+
+  <!-- CATALOG -->
+  <section class="view" id="view-catalog" hidden>
+    <div class="page-head">
+      <h1 id="catTitle">Danh sách phim</h1>
+      <p id="catSub" class="muted"></p>
+    </div>
+    <div class="filters" id="filters"></div>
+    <div class="grid" id="catGrid"></div>
+    <div class="loadmore-wrap">
+      <button class="btn ghost" id="loadMore" hidden>Tải thêm</button>
+      <div class="empty" id="catEmpty" hidden>
+        <p>Không tìm thấy phim phù hợp.</p>
+        <button class="btn ghost" onclick="location.hash='#/ds?type=phim-chieu-rap'">Xem phim chiếu rạp</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SEARCH -->
+  <section class="view" id="view-search" hidden>
+    <div class="page-head">
+      <h1 id="sTitle">Kết quả tìm kiếm</h1>
+      <p class="muted" id="sSub"></p>
+    </div>
+    <div class="grid" id="sGrid"></div>
+    <div class="loadmore-wrap"><button class="btn ghost" id="sMore" hidden>Tải thêm</button></div>
+  </section>
+
+  <!-- DETAIL -->
+  <section class="view" id="view-detail" hidden>
+    <div id="detailBody"></div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="footer-in">
+    <div class="fbrand">
+      <span class="brand-text">MT<em>DEY</em></span>
+      <p>Phim lẻ · Phim bộ · Chiếu rạp từ mọi quốc gia — phụ đề Việt (Vietsub), bản thuyết minh / lồng tiếng được ghi rõ trên từng phim. Xem online, không cần đăng ký.</p>
+    </div>
+    <div class="fcols">
+      <div>
+        <h4>Thể loại</h4>
+        <div id="footCats" class="fchips"></div>
+      </div>
+      <div>
+        <h4>Quốc gia</h4>
+        <div id="footCountries" class="fchips"></div>
+      </div>
+    </div>
+  </div>
+  <div class="fnote">MTDEY không lưu trữ video trên máy chủ. Toàn bộ nội dung phát từ nguồn bên thứ ba.</div>
+</footer>
+
+<!-- PLAYER -->
+<div class="player" id="player" hidden>
+  <div class="player-shell">
+    <div class="player-head">
+      <div class="ph-info">
+        <h3 id="pTitle">—</h3>
+        <span id="pEp" class="muted sm"></span>
+      </div>
+      <button class="icon-btn" id="pClose" aria-label="Đóng">✕</button>
+    </div>
+    <div class="player-stage" id="stage">
+      <video id="video" controls playsinline preload="metadata" poster=""></video>
+      <iframe id="embed" hidden allowfullscreen allow="autoplay; encrypted-media; picture-in-picture"></iframe>
+      <div class="pstatus" id="pStatus"><span class="spin"></span><span id="pStatusText">Đang kết nối nguồn phim…</span></div>
+      <div class="perror" id="pError" hidden>
+        <p id="pErrorText">Không phát được nguồn này.</p>
+        <div class="perror-actions">
+          <button class="btn solid sm" id="pRetry">Thử lại</button>
+          <button class="btn ghost sm" id="pOther">Đổi nguồn khác</button>
+        </div>
+      </div>
+    </div>
+    <div class="player-foot">
+      <div class="row">
+        <label class="lbl">Nguồn</label>
+        <div class="chips sm" id="serverChips"></div>
+      </div>
+      <div class="row">
+        <label class="lbl">Tập</label>
+        <div class="epwrap" id="epChips"></div>
+      </div>
+      <div class="row pnav">
+        <button class="btn ghost sm" id="pPrev">← Tập trước</button>
+        <button class="btn ghost sm" id="pNext">Tập sau →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="hls.min.js"></script>
+<script src="app.js?v=mtdey20261212"></script>
+</body>
+</html>

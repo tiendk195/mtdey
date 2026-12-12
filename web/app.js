@@ -1,0 +1,974 @@
+'use strict';
+
+/* ================= CẤU HÌNH ================= */
+const CFG = {
+  perPage: 24,
+  heroCount: 5,
+  heroRotate: 8000,
+  providers: [
+    { id: 'kk', base: 'https://phimapi.com' },        // nguồn chính
+    { id: 'ng', base: 'https://phim.nguonc.com' }     // nguồn dự phòng
+  ],
+  playTimeout: 12000
+};
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+/* ================= TIỆN ÍCH ================= */
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const stripHtml = (s) => String(s || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
+const qs = (o) => Object.keys(o).filter(k => o[k] !== '' && o[k] != null).map(k => k + '=' + encodeURIComponent(o[k])).join('&');
+const initial = (n) => (String(n || '?').trim()[0] || '?').toUpperCase();
+const CDN = 'https://phimimg.com';
+const img = (u) => {
+  if (!u) return '';
+  u = String(u).trim();
+  if (/^https?:\/\//i.test(u)) return u;
+  return CDN + (u.startsWith('/') ? u : '/' + u);
+};
+
+function setHash(h) { if (location.hash !== h) location.hash = h; }
+
+async function jget(url, opt) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 14000);
+  try {
+    const r = await fetch(url, Object.assign({ signal: ctl.signal, headers: { 'Accept': 'application/json' } }, opt || {}));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (j && (j.status === false || j.status === 'error')) throw new Error(j.msg || 'api error');
+    return j;
+  } finally { clearTimeout(t); }
+}
+
+/* ================= CHUẨN HOÁ DỮ LIỆU ================= */
+function normKK(it) {
+  return {
+    slug: it.slug,
+    name: it.name,
+    origin: it.origin_name || '',
+    poster: img(it.poster_url || it.thumb_url),
+    thumb: img(it.thumb_url || it.poster_url),
+    year: it.year || '',
+    quality: it.quality || '',
+    lang: it.lang || '',
+    epCur: it.episode_current || '',
+    epTotal: it.episode_total || '',
+    type: it.type || '',
+    cinema: !!it.chieurap,
+    cats: (it.category || []).map(c => ({ name: c.name, slug: c.slug })),
+    countries: (it.country || []).map(c => ({ name: c.name, slug: c.slug })),
+    modified: (it.modified && it.modified.time) || '',
+    rating: (it.tmdb && it.tmdb.vote_average) || (it.imdb && it.imdb.vote_average) || 0
+  };
+}
+
+function normNG(it) {
+  return {
+    slug: it.slug,
+    name: it.name,
+    origin: it.original_name || '',
+    poster: img(it.poster_url || it.thumb_url),
+    thumb: img(it.thumb_url || it.poster_url),
+    year: it.year || '',
+    quality: it.quality || '',
+    lang: it.language || '',
+    epCur: it.current_episode || '',
+    epTotal: it.total_episodes || '',
+    type: '',
+    cinema: /chiếu rạp|chieu-rap/i.test(it.category ? JSON.stringify(it.category) : ''),
+    cats: (Array.isArray(it.category) ? it.category : []).map(c => ({ name: c.name || c.group?.name || '', slug: c.slug || '' })),
+    countries: [],
+    modified: it.modified || '',
+    rating: (it.tmdb && it.tmdb.vote_average) || (it.imdb && it.imdb.vote_average) || 0
+  };
+}
+
+function normDetailKK(j) {
+  const m = j.movie || {};
+  const base = normKK(m);
+  return {
+    ...base,
+    content: stripHtml(m.content || ''),
+    actors: (m.actor || []).filter(Boolean),
+    directors: (m.director || []).filter(Boolean),
+    time: m.time || '',
+    status: m.status || '',
+    trailer: m.trailer_url || '',
+    episodes: (j.episodes || []).map(s => ({
+      name: s.server_name || 'Nguồn',
+      data: (s.server_data || []).map(e => ({
+        name: e.name || '',
+        m3u8: e.link_m3u8 || '',
+        embed: e.link_embed || ''
+      }))
+    })).filter(s => s.data.length)
+  };
+}
+
+function normDetailNG(j) {
+  const m = j.movie || {};
+  const base = normNG(m);
+  const eps = (m.episodes || []).map(s => ({
+    name: s.server_name || 'Nguồn',
+    data: (s.items || []).map(e => ({ name: e.name || '', m3u8: e.m3u8 || '', embed: e.embed || '' }))
+  })).filter(s => s.data.length);
+  return {
+    ...base,
+    content: stripHtml(m.description || ''),
+    actors: (m.casts || []).map(x => (x && x.name) || x).filter(Boolean),
+    directors: (m.director || []).filter(Boolean),
+    time: m.time || '',
+    status: m.current_episode || '',
+    trailer: '',
+    episodes: eps
+  };
+}
+
+/* ================= TẦNG API (tự chuyển nguồn) ================= */
+const API = {
+  lastProvider: 0,
+
+  async list({ type = 'phim-chieu-rap', page = 1, country = '', category = '', year = '' } = {}) {
+    // thử nguồn chính trước
+    let lastErr = null;
+    for (let i = 0; i < 1; i++) {           // nguồn chính
+      try {
+        const b = CFG.providers[i].base;
+        const url = `${b}/v1/api/danh-sach/${type}?${qs({ page, country, category, year, sort_field: 'modified.time', sort_type: 'desc' })}`;
+        const j = await jget(url);
+        const d = j.data || {};
+        if (!d.items) throw new Error('empty');
+        this.lastProvider = i;
+        return { items: d.items.map(normKK), pagination: d.params?.pagination || {} };
+      } catch (e) { lastErr = e; }
+    }
+    const b = CFG.providers[1].base;
+    const j = await jget(`${b}/api/films/phim-moi-cap-nhat?page=${page}`);
+    this.lastProvider = 1;
+    return {
+      items: (j.items || []).map(normNG),
+      pagination: { totalItems: j.paginate?.total_items || 0, totalPages: j.paginate?.total_page || 1, currentPage: page }
+    };
+  },
+
+  async search(q, page = 1) {
+    for (let i = 0; i < 1; i++) {
+      try {
+        const b = CFG.providers[i].base;
+        const j = await jget(`${b}/v1/api/tim-kiem?${qs({ keyword: q, page })}`);
+        const d = j.data || {};
+        if (!d.items) throw new Error('empty');
+        return { items: d.items.map(normKK), pagination: d.params?.pagination || {} };
+      } catch (e) { }
+    }
+    const j = await jget(`${CFG.providers[1].base}/api/films/search?keyword=${encodeURIComponent(q)}`);
+    return { items: (j.items || []).map(normNG), pagination: { totalPages: 1, currentPage: 1 } };
+  },
+
+  async detail(slug) {
+    for (let i = 0; i < 1; i++) {
+      try {
+        const j = await jget(`${CFG.providers[i].base}/phim/${encodeURIComponent(slug)}`);
+        if (j.movie) return normDetailKK(j);
+      } catch (e) { }
+    }
+    const j = await jget(`${CFG.providers[1].base}/api/film/${encodeURIComponent(slug)}`);
+    return normDetailNG(j);
+  },
+
+  async taxa(kind) { // 'the-loai' | 'quoc-gia'
+    const j = await jget(`${CFG.providers[0].base}/v1/api/${kind}`);
+    return ((j.data && j.data.items) || []).map(x => ({ name: x.name, slug: x.slug }));
+  }
+};
+
+/* ================= LỊCH SỬ XEM (Xem tiếp) ================= */
+const HIST = {
+  KEY: 'mtdey_continue_v1',
+  MAX: 30,
+
+  all() {
+    try {
+      const a = JSON.parse(localStorage.getItem(this.KEY) || '[]');
+      return Array.isArray(a) ? a.filter(x => x && x.slug).sort((x, y) => (y.updated || 0) - (x.updated || 0)) : [];
+    } catch (e) { return []; }
+  },
+
+  write(list) {
+    try { localStorage.setItem(this.KEY, JSON.stringify(list.slice(0, this.MAX))); } catch (e) { }
+  },
+
+  get(slug) { return this.all().find(x => x.slug === slug) || null; },
+
+  save(m, sIdx, eIdx, time, duration) {
+    if (!m || !m.slug) return;
+    if (!time || time < 5 || !isFinite(time)) return;
+
+    const servers = m.episodes || [];
+    const server = servers[sIdx];
+    const totalEp = server ? server.data.length : 1;
+    const isMovie = TOTAL_EPS(m) <= 1;
+    const nearEnd = duration > 60 && time / duration > 0.97;
+
+    // phim lẻ xem gần hết -> xong, bỏ khỏi lịch sử
+    if (isMovie && nearEnd) { this.remove(m.slug); return; }
+
+    let outS = sIdx || 0, outE = eIdx || 0, outTime = Math.round(time);
+    // phim bộ: hết tập -> ghi sang tập kế
+    if (!isMovie && nearEnd && server && eIdx < server.data.length - 1) {
+      outE = eIdx + 1; outTime = 0;
+    }
+
+    const ep = server && server.data[outE];
+    const list = this.all().filter(x => x.slug !== m.slug);
+    list.unshift({
+      slug: m.slug,
+      name: m.name || '',
+      origin: m.origin || '',
+      poster: m.poster || m.thumb || '',
+      year: m.year || '',
+      sIdx: outS,
+      eIdx: outE,
+      epName: (ep && ep.name) || '',
+      serverName: (server && server.name) || '',
+      epTotal: totalEp,
+      time: outTime,
+      duration: Math.round(duration || 0),
+      updated: Date.now()
+    });
+    this.write(list);
+  },
+
+  remove(slug) { this.write(this.all().filter(x => x.slug !== slug)); },
+
+  clear() { try { localStorage.removeItem(this.KEY); } catch (e) { } }
+};
+
+function TOTAL_EPS(m) {
+  return (m.episodes || []).reduce((n, s) => Math.max(n, (s.data || []).length), 0) || 0;
+}
+
+function fmtClock(s) {
+  s = Math.max(0, Math.round(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  const mm = h ? String(m).padStart(2, '0') : String(m);
+  return (h ? h + ':' : '') + mm + ':' + String(sec).padStart(2, '0');
+}
+
+function epLabel(name, i) {
+  const raw = String(name || '').trim();
+  if (!raw) return 'Tập ' + (i + 1);
+  return /^(tập|tap|ep)\b/i.test(raw) ? raw : 'Tập ' + raw;
+}
+
+function histEps(h) {
+  if (!h) return '';
+  const raw = String(h.epName || '').trim();
+  // phim lẻ / tập duy nhất -> không cần ghi "Tập 1"
+  if ((h.epTotal || 0) <= 1 && (!raw || /^(full|1|tập 1|tap 1)$/i.test(raw))) return '';
+  return epLabel(h.epName, h.eIdx || 0);
+}
+
+function histLeft(h) {
+  if (!h || !h.duration || !h.time) return '';
+  const left = Math.max(0, h.duration - h.time);
+  if (left < 60) return 'còn < 1 phút';
+  const m = Math.round(left / 60);
+  if (m < 60) return `còn ${m} phút`;
+  const hh = Math.floor(m / 60), mm = m % 60;
+  return `còn ${hh}h${mm ? mm + 'p' : ''}`;
+}
+
+function histCardHTML(h) {
+  const pct = h.duration ? Math.min(100, Math.max(2, Math.round(h.time / h.duration * 100))) : 0;
+  const sub = [histEps(h), h.year, histLeft(h)].filter(Boolean).join(' · ');
+  return `<a class="card hist-card" href="#/phim/${esc(h.slug)}" data-slug="${esc(h.slug)}">
+    <div class="card-poster" data-ph="${esc(h.name)}">
+      <img src="${esc(h.poster)}" alt="${esc(h.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+           onerror="this.closest('.card-poster').classList.add('noimg');this.remove()">
+      <div class="card-ph"><span>${esc(h.name)}</span></div>
+      <div class="card-top"><span class="badge gold">Xem tiếp</span></div>
+      <div class="card-shade"></div>
+      <div class="card-play"><span>▶</span></div>
+      <div class="hist-bar"><i style="width:${pct}%"></i></div>
+      <span class="hist-del" data-del="${esc(h.slug)}" role="button" title="Xoá khỏi lịch sử" aria-label="Xoá khỏi lịch sử">✕</span>
+    </div>
+    <div class="card-info">
+      <h3 class="card-title">${esc(h.name)}</h3>
+      <p class="card-sub">${esc(sub)}</p>
+    </div>
+  </a>`;
+}
+
+function renderContinueRail() {
+  const wrap = $('#continueWrap'), rail = $('#continueRail');
+  if (!wrap || !rail) return;
+  const list = HIST.all();
+  if (!list.length) { wrap.hidden = true; rail.innerHTML = ''; return; }
+  wrap.hidden = false;
+  rail.innerHTML = list.map(histCardHTML).join('');
+  $$('#continueRail .hist-del').forEach(b => b.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    HIST.remove(b.dataset.del);
+    renderContinueRail();
+  });
+}
+
+/* ================= THẺ PHIM ================= */
+function langBadge(it) {
+  const l = (it.lang || '').toLowerCase();
+  if (l.includes('vietsub')) return `<span class="badge sub">Vietsub</span>`;
+  if (l.includes('thuyết minh') || l.includes('thuyet minh')) return `<span class="badge line-gold">Thuyết minh</span>`;
+  if (l.includes('lồng tiếng') || l.includes('long tieng')) return `<span class="badge">Lồng tiếng</span>`;
+  if (it.lang) return `<span class="badge">${esc(it.lang)}</span>`;
+  return '';
+}
+
+function cardHTML(it, i = 0) {
+  const sub = [it.year, it.countries && it.countries[0] ? it.countries[0].name : ''].filter(Boolean).join(' · ');
+  return `<a class="card" href="#/phim/${esc(it.slug)}" data-slug="${esc(it.slug)}">
+    <div class="card-poster" data-ph="${esc(it.name)}">
+      <img src="${esc(it.poster)}" alt="${esc(it.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+           onerror="this.closest('.card-poster').classList.add('noimg');this.remove()">
+      <div class="card-ph"><span>${esc(it.name)}</span></div>
+      <div class="card-top">
+        ${langBadge(it)}
+        ${it.cinema ? '<span class="badge gold">Chiếu rạp</span>' : ''}
+      </div>
+      <div class="card-shade"></div>
+      <div class="card-play"><span>▶</span></div>
+      <div class="card-bot">${it.quality ? `<span class="badge">${esc(it.quality)}</span>` : ''}</div>
+    </div>
+    <div class="card-info">
+      <h3 class="card-title">${esc(it.name)}</h3>
+      <p class="card-sub">${esc(sub)}${it.epCur ? `<span class="dot"></span><span>${esc(it.epCur)}</span>` : ''}</p>
+    </div>
+  </a>`;
+}
+
+function railHTML(title, items, moreHref) {
+  if (!items.length) return '';
+  return `<section class="rail-block">
+    <div class="rail-head"><h2>${esc(title)}</h2>${moreHref ? `<a href="${esc(moreHref)}">Xem tất cả →</a>` : ''}</div>
+    <div class="rail">${items.map(cardHTML).join('')}</div>
+  </section>`;
+}
+
+/* ================= TRANG CHỦ ================= */
+const HOME_RAILS = [
+  { title: 'Phim chiếu rạp mới', q: { type: 'phim-chieu-rap' }, href: '#/ds?type=phim-chieu-rap' },
+  { title: 'Phim lẻ mới cập nhật', q: { type: 'phim-le' }, href: '#/ds?type=phim-le' },
+  { title: 'Phim bộ mới', q: { type: 'phim-bo' }, href: '#/ds?type=phim-bo' },
+  { title: 'Phim Việt Nam', q: { type: 'phim-le', country: 'viet-nam' }, href: '#/ds?type=phim-le&country=viet-nam' },
+  { title: 'Hàn Quốc', q: { type: 'phim-bo', country: 'han-quoc' }, href: '#/ds?type=phim-bo&country=han-quoc' },
+  { title: 'Âu Mỹ', q: { type: 'phim-le', country: 'au-my' }, href: '#/ds?type=phim-le&country=au-my' },
+  { title: 'Nhật Bản', q: { type: 'phim-le', country: 'nhat-ban' }, href: '#/ds?type=phim-le&country=nhat-ban' },
+  { title: 'Trung Quốc', q: { type: 'phim-bo', country: 'trung-quoc' }, href: '#/ds?type=phim-bo&country=trung-quoc' },
+  { title: 'Thái Lan', q: { type: 'phim-le', country: 'thai-lan' }, href: '#/ds?type=phim-le&country=thai-lan' },
+  { title: 'Hoạt hình', q: { type: 'hoat-hinh' }, href: '#/ds?type=hoat-hinh' }
+];
+
+const TYPE_CHIPS = [
+  ['phim-chieu-rap', 'Chiếu rạp'], ['phim-le', 'Phim lẻ'], ['phim-bo', 'Phim bộ'],
+  ['hoat-hinh', 'Hoạt hình'], ['tv-shows', 'TV Shows']
+];
+const COUNTRY_CHIPS = [
+  ['viet-nam', 'Việt Nam'], ['au-my', 'Âu Mỹ'], ['han-quoc', 'Hàn Quốc'], ['nhat-ban', 'Nhật Bản'],
+  ['trung-quoc', 'Trung Quốc'], ['thai-lan', 'Thái Lan'], ['an-do', 'Ấn Độ'], ['hong-kong', 'Hồng Kông'],
+  ['dai-loan', 'Đài Loan'], ['phap', 'Pháp'], ['anh', 'Anh'], ['philippines', 'Philippines']
+];
+
+let heroTimer = null, heroData = [];
+
+async function renderHome() {
+  const heroEl = $('#hero'), railsEl = $('#rails');
+  railsEl.innerHTML = HOME_RAILS.map(r => `<section class="rail-block"><div class="rail-head"><h2>${esc(r.title)}</h2></div><div class="rail">${'<div class="card"><div class="card-poster" style="animation:sh 1.4s infinite;background:linear-gradient(100deg,#101016 30%,#191922 50%,#101016 70%);background-size:200% 100%"></div></div>'.repeat(7)}</div></section>`).join('');
+
+  renderChips();
+
+  // hero
+  try {
+    const top = await API.list({ type: 'phim-chieu-rap', page: 1 });
+    heroData = top.items.filter(x => x.thumb || x.poster).slice(0, CFG.heroCount);
+    paintHero(0);
+    if (heroTimer) clearInterval(heroTimer);
+    if (heroData.length > 1) {
+      let i = 0;
+      heroTimer = setInterval(() => { i = (i + 1) % heroData.length; paintHero(i); }, CFG.heroRotate);
+    }
+  } catch (e) {
+    heroEl.innerHTML = '';
+  }
+
+  // rails
+  const blocks = await Promise.all(HOME_RAILS.map(async r => {
+    try {
+      const res = await API.list(Object.assign({ page: 1 }, r.q));
+      return railHTML(r.title, res.items.slice(0, 18), r.href);
+    } catch (e) { return ''; }
+  }));
+  railsEl.innerHTML = blocks.filter(Boolean).join('') || `<div class="empty"><p>Chưa tải được danh sách phim, thử tải lại trang.</p></div>`;
+  renderContinueRail();
+}
+
+function paintHero(i) {
+  const it = heroData[i];
+  if (!it) return;
+  const heroEl = $('#hero');
+  const meta = [
+    it.year ? `<span class="badge">${esc(it.year)}</span>` : '',
+    it.quality ? `<span class="badge">${esc(it.quality)}</span>` : '',
+    langBadge(it),
+    it.countries[0] ? `<span class="badge">${esc(it.countries[0].name)}</span>` : '',
+    it.cats[0] ? `<span class="badge">${esc(it.cats[0].name)}</span>` : '',
+    it.rating ? `<span class="badge gold">★ ${Number(it.rating).toFixed(1)}</span>` : ''
+  ].filter(Boolean).join('');
+
+  heroEl.innerHTML = `<div class="hero-card">
+    <img class="hero-bg" src="${esc(it.thumb || it.poster)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">
+    <div class="hero-shade"></div>
+    <div class="hero-in">
+      <span class="hero-tag">● Phim chiếu rạp · Phụ đề Việt</span>
+      <h1 class="hero-title">${esc(it.name)}</h1>
+      ${it.origin ? `<p class="hero-origin">${esc(it.origin)}</p>` : ''}
+      <div class="hero-meta">${meta}</div>
+      <div class="hero-actions">
+        <a class="btn solid" href="#/phim/${esc(it.slug)}">▶ Xem ngay</a>
+        <a class="btn ghost" href="#/phim/${esc(it.slug)}">Chi tiết phim</a>
+      </div>
+    </div>
+    <div class="hero-dots">${heroData.map((_, k) => `<button data-k="${k}" class="${k === i ? 'on' : ''}" aria-label="Phim ${k + 1}"></button>`).join('')}</div>
+  </div>`;
+
+  $$('#hero .hero-dots button').forEach(b => b.onclick = () => {
+    paintHero(+b.dataset.k);
+    if (heroTimer) clearInterval(heroTimer);
+  });
+}
+
+function renderChips() {
+  $('#typeChips').innerHTML = TYPE_CHIPS.map(([s, n]) => `<button class="chip" data-type="${s}">${n}</button>`).join('');
+  $('#countryChips').innerHTML = COUNTRY_CHIPS.map(([s, n]) => `<button class="chip" data-country="${s}">${n}</button>`).join('');
+  $$('#typeChips .chip').forEach(b => b.onclick = () => setHash('#/ds?type=' + b.dataset.type));
+  $$('#countryChips .chip').forEach(b => b.onclick = () => setHash('#/ds?type=phim-le&country=' + b.dataset.country));
+}
+
+/* ================= DANH SÁCH / LỌC ================= */
+const catState = { type: 'phim-chieu-rap', country: '', category: '', catname: '', year: '', page: 1, totalPages: 1, loading: false, first: true };
+
+async function renderCatalog(params) {
+  catState.type = params.get('type') || 'phim-chieu-rap';
+  catState.country = params.get('country') || '';
+  catState.category = params.get('category') || '';
+  catState.year = params.get('year') || '';
+  catState.catname = params.get('catname') || '';
+  catState.page = 1; catState.first = true;
+
+  const typeName = (TYPE_CHIPS.find(t => t[0] === catState.type) || [, 'Phim'])[1];
+  const cName = (COUNTRY_CHIPS.find(c => c[0] === catState.country) || [, ''])[1];
+  const gName = params.get('catname') || '';
+  $('#catTitle').textContent = [gName || typeName, cName].filter(Boolean).join(' · ');
+  $('#catSub').textContent = 'Đang tải…';
+  $('#catGrid').innerHTML = '';
+  $('#catEmpty').hidden = true;
+  $('#loadMore').hidden = true;
+
+  renderFilters();
+  await loadCatalogPage();
+}
+
+function renderFilters() {
+  const y = new Date().getFullYear();
+  const years = [y, y - 1, y - 2, y - 3, y - 4];
+  $('#filters').innerHTML = `
+    <div class="chips" id="fType">${TYPE_CHIPS.map(([s, n]) => `<button class="chip ${s === catState.type ? 'on' : ''}" data-k="type" data-v="${s}">${n}</button>`).join('')}</div>
+    <div class="chips" id="fCountry"><button class="chip ${!catState.country ? 'on' : ''}" data-k="country" data-v="">Tất cả quốc gia</button>${COUNTRY_CHIPS.map(([s, n]) => `<button class="chip ${s === catState.country ? 'on' : ''}" data-k="country" data-v="${s}">${n}</button>`).join('')}</div>
+    <div class="chips" id="fYear"><button class="chip ${!catState.year ? 'on' : ''}" data-k="year" data-v="">Mọi năm</button>${years.map(v => `<button class="chip ${String(v) === catState.year ? 'on' : ''}" data-k="year" data-v="${v}">${v}</button>`).join('')}</div>`;
+  $$('#filters .chip').forEach(b => b.onclick = () => {
+    const q = { type: catState.type, country: catState.country, category: catState.category, year: catState.year, catname: catState.catname };
+    q[b.dataset.k] = b.dataset.v;
+    if (b.dataset.k === 'type' && catState.country) q.country = catState.country;
+    setHash('#/ds?' + qs(q));
+  });
+}
+
+async function loadCatalogPage() {
+  if (catState.loading) return;
+  catState.loading = true;
+  const btn = $('#loadMore');
+  btn.textContent = 'Đang tải…';
+  try {
+    const res = await API.list({ type: catState.type, country: catState.country, category: catState.category, year: catState.year, page: catState.page });
+    const items = res.items.filter(x => x.slug);
+    if (catState.first) $('#catGrid').innerHTML = '';
+    $('#catGrid').insertAdjacentHTML('beforeend', items.map(cardHTML).join(''));
+    catState.totalPages = res.pagination?.totalPages || 1;
+    const total = res.pagination?.totalItems || items.length;
+    $('#catSub').textContent = `${Number(total).toLocaleString('vi-VN')} phim · trang ${catState.page}/${catState.totalPages}`;
+    $('#catEmpty').hidden = !(catState.first && !items.length);
+    btn.hidden = catState.page >= catState.totalPages || !catState.totalPages;
+    btn.textContent = 'Tải thêm';
+  } catch (e) {
+    $('#catSub').textContent = 'Không tải được dữ liệu. Thử lại sau ít phút.';
+  } finally {
+    catState.first = false; catState.loading = false;
+  }
+}
+
+/* ================= TÌM KIẾM ================= */
+const searchState = { q: '', page: 1, total: 1 };
+
+async function renderSearch(params) {
+  const q = (params.get('q') || '').trim();
+  searchState.q = q; searchState.page = 1;
+  $('#sTitle').textContent = `Kết quả cho “${q}”`;
+  $('#sSub').textContent = 'Đang tìm…';
+  $('#sGrid').innerHTML = '';
+  $('#sMore').hidden = true;
+  if (!q) { $('#sSub').textContent = ''; return; }
+  fetchSearch(true);
+}
+
+async function fetchSearch(reset) {
+  try {
+    const res = await API.search(searchState.q, searchState.page);
+    const items = res.items.filter(x => x.slug);
+    if (reset) $('#sGrid').innerHTML = '';
+    $('#sGrid').insertAdjacentHTML('beforeend', items.map(cardHTML).join(''));
+    const total = res.pagination?.totalItems ?? items.length;
+    $('#sSub').textContent = items.length ? `${total ? Number(total).toLocaleString('vi-VN') + ' kết quả' : items.length + ' kết quả'}` : 'Không có phim nào khớp từ khoá này.';
+    const tp = res.pagination?.totalPages || 1;
+    $('#sMore').hidden = searchState.page >= tp;
+  } catch (e) {
+    $('#sSub').textContent = 'Lỗi tải dữ liệu, thử lại giúp mình nhé.';
+  }
+}
+
+/* ================= CHI TIẾT ================= */
+async function renderDetail(slug) {
+  const box = $('#detailBody');
+  box.innerHTML = `<div class="detail-hero"><div class="detail-in"><div class="detail-poster" style="animation:sh 1.4s infinite;background:linear-gradient(100deg,#101016 30%,#191922 50%,#101016 70%);background-size:200% 100%"></div><div class="detail-main"><h1>Đang tải…</h1></div></div></div>`;
+  setHash('#/phim/' + slug);
+
+  let m;
+  try { m = await API.detail(slug); }
+  catch (e) { box.innerHTML = `<div class="page-head"><h1>Không tìm thấy phim</h1><p class="muted">Phim này có thể đã bị nguồn gỡ. <a href="#/" style="color:var(--gold)">Về trang chủ</a></p></div>`; return; }
+
+  document.title = m.name + ' — MTDEY';
+
+  const meta = [
+    m.year ? `<span class="badge">${esc(m.year)}</span>` : '',
+    m.quality ? `<span class="badge">${esc(m.quality)}</span>` : '',
+    langBadge(m),
+    m.time ? `<span class="badge">${esc(m.time)}</span>` : '',
+    m.epTotal ? `<span class="badge">${esc(m.epTotal)} tập</span>` : '',
+    m.cinema ? `<span class="badge gold">Chiếu rạp</span>` : '',
+    m.rating ? `<span class="badge gold">★ ${Number(m.rating).toFixed(1)}</span>` : '',
+    ...m.countries.slice(0, 2).map(c => `<span class="badge">${esc(c.name)}</span>`)
+  ].filter(Boolean).join('');
+
+  const typeSlug = ({ single: 'phim-le', series: 'phim-bo', hoathinh: 'hoat-hinh', tvshows: 'tv-shows' })[m.type] || 'phim-le';
+  const servers = m.episodes || [];
+  const hasEps = servers.length > 0;
+  const hs = hasEps ? HIST.get(slug) : null;
+  const resume = hs ? {
+    sIdx: Math.min(Math.max(0, hs.sIdx || 0), servers.length - 1),
+    eIdx: 0,
+    time: hs.time || 0
+  } : null;
+  if (resume) resume.eIdx = Math.min(Math.max(0, hs.eIdx || 0), servers[resume.sIdx].data.length - 1);
+
+  box.innerHTML = `
+  <div class="detail-hero">
+    <img class="detail-bg" src="${esc(m.thumb || m.poster)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">
+    <div class="detail-in">
+      <div class="detail-poster">${m.poster ? `<img src="${esc(m.poster)}" alt="${esc(m.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : `<div class="card-ph" style="display:grid">${esc(m.name)}</div>`}</div>
+      <div class="detail-main">
+        <h1>${esc(m.name)}</h1>
+        ${m.origin ? `<p class="detail-origin">${esc(m.origin)}</p>` : ''}
+        <div class="dmeta">${meta}</div>
+        <div class="dactions">
+          ${hasEps ? `<button class="btn solid" id="watchBtn">▶ ${resume ? `Xem tiếp${histEps(hs) ? ' ' + esc(histEps(hs)) : ''}` : 'Xem phim'}</button>` : `<span class="badge line-gold">Nguồn chưa có tập phim</span>`}
+          ${hasEps && resume ? `<button class="btn ghost" id="watchStart">↺ Xem từ đầu</button>` : ''}
+          ${m.trailer ? `<a class="btn ghost" href="${esc(m.trailer)}" target="_blank" rel="noopener">Xem trailer</a>` : ''}
+        </div>
+        ${resume ? `<p class="resume-note">Bạn đang xem dở ${histEps(hs) ? `<b>${esc(histEps(hs))}</b> ` : ''}· ${esc(fmtClock(hs.time))}${histLeft(hs) ? ' · ' + esc(histLeft(hs)) : ''}</p>` : ''}
+      </div>
+    </div>
+  </div>
+
+  <div class="detail-body">
+    <div class="main-col">
+      ${m.content ? `<section class="section"><h2>Nội dung phim</h2>
+        <p class="desc clamp" id="descText">${esc(m.content)}</p>
+        <button class="desc-more" id="descMore" hidden>Xem thêm ▾</button></section>` : ''}
+
+      ${hasEps ? `<section class="section episodes">
+        <h2>Tập phim</h2>
+        <div class="server-tabs" id="dServerTabs">${servers.map((s, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-s="${i}">${esc(s.name)} · ${s.data.length} tập</button>`).join('')}</div>
+        <div class="epwrap" id="dEps"></div>
+      </section>` : ''}
+
+      ${m.actors.length ? `<section class="section"><h2>Diễn viên</h2>
+        <div class="people">${m.actors.slice(0, 24).map(a => `<span class="person"><i>${esc(initial(a))}</i>${esc(a)}</span>`).join('')}</div></section>` : ''}
+
+      <section class="section" id="relatedBox"></section>
+    </div>
+
+    <aside class="side-col">
+      <div class="sidebox" style="margin-bottom:16px">
+        <h3>Thông tin</h3>
+        ${m.directors.length ? `<div class="kv"><span>Đạo diễn</span><span>${esc(m.directors.slice(0, 3).join(', '))}</span></div>` : ''}
+        ${m.year ? `<div class="kv"><span>Năm</span><span>${esc(m.year)}</span></div>` : ''}
+        ${m.time ? `<div class="kv"><span>Thời lượng</span><span>${esc(m.time)}</span></div>` : ''}
+        ${m.quality ? `<div class="kv"><span>Chất lượng</span><span>${esc(m.quality)}</span></div>` : ''}
+        ${m.lang ? `<div class="kv"><span>Ngôn ngữ</span><span>${esc(m.lang)}</span></div>` : ''}
+        ${m.epCur ? `<div class="kv"><span>Tình trạng</span><span>${esc(m.epCur)}</span></div>` : ''}
+        <div class="kv"><span>Phụ đề</span><span>Tiếng Việt</span></div>
+      </div>
+      ${m.cats.length ? `<div class="sidebox" style="margin-bottom:16px"><h3>Thể loại</h3><div class="tags">${m.cats.map(c => `<a class="tag" href="#/ds?type=${typeSlug}&category=${encodeURIComponent(c.slug)}&catname=${encodeURIComponent(c.name)}">${esc(c.name)}</a>`).join('')}</div></div>` : ''}
+      ${m.countries.length ? `<div class="sidebox"><h3>Quốc gia</h3><div class="tags">${m.countries.map(c => `<a class="tag" href="#/ds?type=${typeSlug}&country=${encodeURIComponent(c.slug)}">${esc(c.name)}</a>`).join('')}</div></div>` : ''}
+    </aside>
+  </div>`;
+
+  // mô tả dài
+  const dt = $('#descText'), dm = $('#descMore');
+  if (dt && dm) {
+    requestAnimationFrame(() => {
+      if (dt.scrollHeight > dt.clientHeight + 8) {
+        dm.hidden = false;
+        dm.onclick = () => {
+          const open = dt.classList.toggle('clamp');
+          dm.textContent = open ? 'Xem thêm ▾' : 'Thu gọn ▴';
+        };
+      }
+    });
+  }
+
+  // tập phim
+  if (hasEps) {
+    const paintEps = (si) => {
+      const s = servers[si];
+      $('#dEps').innerHTML = s.data.map((e, i) => `<button class="ep" data-s="${si}" data-e="${i}">${esc(e.name || ('Tập ' + (i + 1)))}</button>`).join('');
+      $$('#dEps .ep').forEach(b => b.onclick = () => openPlayer(m, +b.dataset.s, +b.dataset.e));
+    };
+    paintEps(0);
+    $$('#dServerTabs .chip').forEach(b => b.onclick = () => {
+      $$('#dServerTabs .chip').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      paintEps(+b.dataset.s);
+    });
+    $('#watchBtn').onclick = () => openPlayer(m, resume ? resume.sIdx : 0, resume ? resume.eIdx : 0, resume ? resume.time : 0);
+    const ws = $('#watchStart');
+    if (ws) ws.onclick = () => openPlayer(m, 0, 0, 0);
+  }
+
+  // phim liên quan
+  const relCat = m.cats[0]?.slug;
+  if (relCat) {
+    try {
+      const r = await API.list({ type: 'phim-le', category: relCat, page: 1 });
+      const items = r.items.filter(x => x.slug !== m.slug).slice(0, 12);
+      if (items.length) {
+        $('#relatedBox').innerHTML = `<h2>Phim cùng thể loại</h2><div class="grid" style="padding:0">${items.map(cardHTML).join('')}</div>`;
+      }
+    } catch (e) { /* bỏ qua */ }
+  }
+
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+/* ================= TRÌNH PHÁT ================= */
+const PL = {
+  movie: null, servers: [], sIdx: 0, eIdx: 0, resume: 0,
+  dead: new Set(), hls: null, timer: null, embedMode: false
+};
+
+function openPlayer(movie, sIdx, eIdx, resumeAt) {
+  PL.movie = movie;
+  PL.servers = movie.episodes || [];
+  PL.dead = new Set();
+  PL.resume = Math.max(0, Number(resumeAt) || 0);
+  if (!PL.servers.length) return;
+  $('#player').hidden = false;
+  document.body.style.overflow = 'hidden';
+  $('#pTitle').textContent = movie.name;
+  $('#video').poster = movie.poster || movie.thumb || '';
+  buildServerChips();
+  playAt(Math.min(sIdx, PL.servers.length - 1), eIdx, true);
+}
+
+function buildServerChips() {
+  $('#serverChips').innerHTML = PL.servers.map((s, i) =>
+    `<button class="chip ${i === PL.sIdx ? 'on' : ''}" data-s="${i}">${esc(s.name)}${PL.dead.has('s' + i) ? ' ✕' : ''}</button>`).join('');
+  $$('#serverChips .chip').forEach(b => b.onclick = () => {
+    const i = +b.dataset.s;
+    const max = PL.servers[i].data.length - 1;
+    playAt(i, Math.min(PL.eIdx, max));
+  });
+}
+
+function buildEpChips() {
+  const s = PL.servers[PL.sIdx];
+  if (!s) return;
+  $('#epChips').innerHTML = s.data.map((e, i) =>
+    `<button class="ep ${i === PL.eIdx ? 'on' : ''}" data-e="${i}">${esc(e.name || ('Tập ' + (i + 1)))}</button>`).join('');
+  $$('#epChips .ep').forEach(b => b.onclick = () => playAt(PL.sIdx, +b.dataset.e));
+  const on = $(`#epChips .ep[data-e="${PL.eIdx}"]`);
+  if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+
+function stageReset() {
+  const v = $('#video'), em = $('#embed');
+  v.pause(); v.removeAttribute('src'); v.load(); v.hidden = false;
+  em.hidden = true; em.removeAttribute('src');
+  $('#pError').hidden = true;
+  if (PL.hls) { PL.hls.destroy(); PL.hls = null; }
+  if (PL.timer) { clearTimeout(PL.timer); PL.timer = null; }
+}
+
+function status(text, show = true) {
+  $('#pStatusText').textContent = text;
+  $('#pStatus').style.display = show ? 'flex' : 'none';
+}
+
+function playAt(sIdx, eIdx, keepResume) {
+  PL.sIdx = sIdx; PL.eIdx = eIdx;
+  if (!keepResume) PL.resume = 0;
+  PL.embedMode = false;
+  const server = PL.servers[sIdx];
+  const ep = server && server.data[eIdx];
+  if (!ep) return;
+
+  stageReset();
+  buildServerChips();
+  buildEpChips();
+  const rawName = String(ep.name || '').trim();
+  const epName = !rawName ? '' : (server.data.length > 1
+      ? (/^(tập|tap|ep)\b/i.test(rawName) ? rawName : `Tập ${rawName}`)
+      : rawName);
+  $('#pEp').textContent = [server.name, epName, PL.movie.year].filter(Boolean).join(' · ');
+  status('Đang kết nối nguồn phim…');
+
+  if (ep.m3u8 && !PL.dead.has('s' + sIdx)) {
+    startHls(ep.m3u8, sIdx, eIdx);
+  } else if (ep.embed) {
+    startEmbed(ep.embed);
+  } else {
+    fail('Nguồn này không có đường dẫn phát.', sIdx, eIdx);
+  }
+}
+
+function seekResume(v) {
+  const t = PL.resume;
+  if (!t || t < 5) return;
+  if (isFinite(v.duration) && v.duration > 0 && t >= v.duration - 8) { PL.resume = 0; return; }
+  try {
+    v.currentTime = t;
+    status('Đang xem tiếp từ ' + fmtClock(t) + '…', true);
+    setTimeout(() => { if (v.readyState >= 2) status('', false); }, 1800);
+  } catch (e) { }
+  PL.resume = 0;
+}
+
+function startHls(url, sIdx, eIdx) {
+  const v = $('#video');
+  v.hidden = false; $('#embed').hidden = true;
+  let settled = false;
+
+  if (PL.resume) {
+    v.addEventListener('loadedmetadata', () => seekResume(v), { once: true });
+    v.addEventListener('canplay', () => { if (PL.resume) seekResume(v); }, { once: true });
+  }
+
+  const markPlay = () => {
+    if (settled) return;
+    settled = true;
+    if (PL.timer) { clearTimeout(PL.timer); PL.timer = null; }
+    status('', false);
+  };
+
+  const onFail = () => {
+    if (settled) return;
+    settled = true;
+    if (PL.timer) { clearTimeout(PL.timer); PL.timer = null; }
+    fail('Không phát được nguồn này.', sIdx, eIdx, url);
+  };
+
+  PL.timer = setTimeout(() => { if (v.readyState < 2) onFail(); }, CFG.playTimeout);
+
+  if (window.Hls && Hls.isSupported() && /\.m3u8(\?|$)/i.test(url)) {
+    const hls = new Hls({
+      maxBufferLength: 30,
+      manifestLoadingTimeOut: 9000,
+      manifestLoadingMaxRetry: 1,
+      fragLoadingMaxRetry: 2
+    });
+    PL.hls = hls;
+    hls.loadSource(url);
+    hls.attachMedia(v);
+    hls.on(Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => { }); });
+    hls.on(Hls.Events.ERROR, (_, d) => {
+      if (!d.fatal) return;
+      if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); return; } catch (e) { } }
+      onFail();
+    });
+  } else {
+    v.src = url;
+    v.play().catch(() => { });
+    v.onerror = onFail;
+  }
+  v.addEventListener('playing', markPlay, { once: true });
+  v.addEventListener('canplay', () => { if (v.readyState >= 2) markPlay(); });
+}
+
+function startEmbed(url) {
+  PL.embedMode = true;
+  const v = $('#video'), em = $('#embed');
+  v.pause(); v.hidden = true;
+  em.hidden = false;
+  em.src = url;
+  status('', false);
+}
+
+function fail(msg, sIdx, eIdx, failedUrl) {
+  const server = PL.servers[sIdx];
+  const ep = server && server.data[eIdx];
+  // thử nguồn khác cùng phim
+  const nextServer = PL.servers.findIndex((s, i) => i !== sIdx && s.data[eIdx] && (s.data[eIdx].m3u8 || s.data[eIdx].embed) && !PL.dead.has('s' + i));
+  if (nextServer > -1) {
+    status('Đang chuyển nguồn khác…');
+    setTimeout(() => playAt(nextServer, Math.min(eIdx, PL.servers[nextServer].data.length - 1)), 350);
+    return;
+  }
+  // fallback iframe của chính tập này
+  if (ep && ep.embed && !PL.embedMode) {
+    startEmbed(ep.embed);
+    return;
+  }
+  status('', false);
+  $('#pError').hidden = false;
+  $('#pErrorText').textContent = msg + ' Thử đổi nguồn hoặc mở lại sau ít phút.';
+  $('#pRetry').onclick = () => { PL.dead.delete('s' + sIdx); playAt(sIdx, eIdx); };
+  $('#pOther').onclick = () => {
+    let i = (sIdx + 1) % PL.servers.length;
+    let turns = 0;
+    while (turns < PL.servers.length && !PL.servers[i].data[eIdx]) { i = (i + 1) % PL.servers.length; turns++; }
+    PL.dead.delete('s' + i);
+    playAt(i, Math.min(eIdx, PL.servers[i].data.length - 1));
+  };
+}
+
+function closePlayer() {
+  const v = $('#video');
+  if (PL.movie) HIST.save(PL.movie, PL.sIdx, PL.eIdx, v.currentTime, v.duration);
+  $('#player').hidden = true;
+  document.body.style.overflow = '';
+  stageReset();
+  PL.movie = null;
+  if (!$('#view-home').hidden) renderContinueRail();
+}
+
+/* ================= ĐIỀU KHIỂN CHUNG ================= */
+function bindChrome() {
+  const v = $('#video');
+  const saveNow = () => {
+    if (!PL.movie) return;
+    HIST.save(PL.movie, PL.sIdx, PL.eIdx, v.currentTime, v.duration);
+  };
+  v.addEventListener('timeupdate', () => {
+    if (!PL.movie) return;
+    const now = Date.now();
+    if (now - (PL.lastSave || 0) < 5000) return;
+    PL.lastSave = now;
+    saveNow();
+  });
+  v.addEventListener('pause', saveNow);
+  v.addEventListener('ended', saveNow);
+
+  const cc = $('#contClear');
+  if (cc) cc.onclick = () => {
+    if (confirm('Xoá toàn bộ lịch sử xem trên máy này?')) { HIST.clear(); renderContinueRail(); }
+  };
+
+  $('#pClose').onclick = closePlayer;
+  $('#player').addEventListener('click', e => { if (e.target.id === 'player') closePlayer(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('#player').hidden) closePlayer();
+  });
+  $('#pPrev').onclick = () => { if (PL.eIdx > 0) playAt(PL.sIdx, PL.eIdx - 1); };
+  $('#pNext').onclick = () => {
+    const s = PL.servers[PL.sIdx];
+    if (s && PL.eIdx < s.data.length - 1) playAt(PL.sIdx, PL.eIdx + 1);
+  };
+
+  const input = $('#search');
+  const go = () => {
+    const q = input.value.trim();
+    if (q) { setHash('#/tim-kiem?q=' + encodeURIComponent(q)); input.blur(); }
+  };
+  $('#searchBtn').onclick = go;
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+
+  $('#burger').onclick = () => $('#mainnav').classList.toggle('open');
+
+  $('#loadMore').onclick = () => { catState.page++; loadCatalogPage(); };
+  $('#sMore').onclick = () => { searchState.page++; fetchSearch(false); };
+}
+
+function markNav(name) {
+  $$('.mainnav a').forEach(a => a.classList.toggle('active', a.dataset.nav === name));
+}
+
+/* ================= ROUTER ================= */
+async function route() {
+  const h = location.hash || '#/';
+  const [path, query] = h.slice(2).split('?');
+  const params = new URLSearchParams(query || '');
+  const seg = path.split('/').filter(Boolean);
+
+  // ẩn hết
+  ['home', 'catalog', 'search', 'detail'].forEach(v => $('#view-' + v).hidden = true);
+  $('#mainnav').classList.remove('open');
+
+  if (seg[0] === 'phim' && seg[1]) {
+    $('#view-detail').hidden = false;
+    markNav('');
+    await renderDetail(decodeURIComponent(seg[1]));
+    return;
+  }
+  if (seg[0] === 'ds') {
+    $('#view-catalog').hidden = false;
+    markNav(params.get('type') === 'phim-le' ? 'le' : params.get('type') === 'phim-bo' ? 'bo' : params.get('type') === 'hoat-hinh' ? 'hh' : 'rap');
+    await renderCatalog(params);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    return;
+  }
+  if (seg[0] === 'tim-kiem') {
+    $('#view-search').hidden = false;
+    markNav('');
+    await renderSearch(params);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    return;
+  }
+  $('#view-home').hidden = false;
+  markNav('home');
+  renderContinueRail();
+  if (!$('#rails').children.length) await renderHome();
+}
+
+/* ================= KHỞI ĐỘNG ================= */
+(async function init() {
+  bindChrome();
+  window.addEventListener('hashchange', () => route());
+  await route();
+
+  // footer
+  try {
+    const [cats, countries] = await Promise.all([API.taxa('the-loai'), API.taxa('quoc-gia')]);
+    $('#footCats').innerHTML = cats.slice(0, 14).map(c => `<a href="#/ds?type=phim-le&category=${encodeURIComponent(c.slug)}&catname=${encodeURIComponent(c.name)}">${esc(c.name)}</a>`).join('');
+    $('#footCountries').innerHTML = countries.slice(0, 14).map(c => `<a href="#/ds?type=phim-le&country=${encodeURIComponent(c.slug)}">${esc(c.name)}</a>`).join('');
+  } catch (e) { /* im lặng */ }
+})();

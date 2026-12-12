@@ -128,59 +128,60 @@ function normDetailNG(j) {
 
 /* ================= API LAYER (automatic provider failover) ================= */
 const API = {
-  lastProvider: 0,
-
   async list({ type = 'phim-chieu-rap', page = 1, country = '', category = '', year = '' } = {}) {
-    // try the primary provider first
-    let lastErr = null;
-    for (let i = 0; i < 1; i++) {           // primary provider
-      try {
-        const b = CFG.providers[i].base;
-        const url = `${b}/v1/api/danh-sach/${type}?${qs({ page, country, category, year, sort_field: 'modified.time', sort_type: 'desc' })}`;
-        const j = await jget(url);
-        const d = j.data || {};
-        if (!d.items) throw new Error('empty');
-        this.lastProvider = i;
-        return { items: d.items.map(normKK), pagination: d.params?.pagination || {} };
-      } catch (e) { lastErr = e; }
-    }
+    try {
+      const b = CFG.providers[0].base;
+      const url = `${b}/v1/api/danh-sach/${type}?${qs({ page, country, category, year, sort_field: 'modified.time', sort_type: 'desc' })}`;
+      const j = await jget(url);
+      const d = j.data || {};
+      if (!d.items) throw new Error('empty');
+      return { items: d.items.map(normKK), pagination: d.params?.pagination || {} };
+    } catch (e) { /* fall through to the backup provider */ }
+
+    // The backup provider has no country/category/year filters and no dedicated
+    // cinema list. Serve the closest list it has and flag the result so the
+    // catalog can tell the user the filters were not applied.
     const b = CFG.providers[1].base;
-    const j = await jget(`${b}/api/films/phim-moi-cap-nhat?page=${page}`);
-    this.lastProvider = 1;
+    let data = null, generic = false;
+    try {
+      data = await jget(`${b}/api/films/danh-sach/${type}?page=${page}`);
+    } catch (e2) {
+      data = await jget(`${b}/api/films/phim-moi-cap-nhat?page=${page}`);
+      generic = true;
+    }
     return {
-      items: (j.items || []).map(normNG),
-      pagination: { totalItems: j.paginate?.total_items || 0, totalPages: j.paginate?.total_page || 1, currentPage: page }
+      items: (data.items || []).map(normNG),
+      pagination: { totalItems: data.paginate?.total_items || 0, totalPages: data.paginate?.total_page || 1, currentPage: page },
+      degraded: generic || !!(country || category || year)
     };
   },
 
   async search(q, page = 1) {
-    for (let i = 0; i < 1; i++) {
-      try {
-        const b = CFG.providers[i].base;
-        const j = await jget(`${b}/v1/api/tim-kiem?${qs({ keyword: q, page })}`);
-        const d = j.data || {};
-        if (!d.items) throw new Error('empty');
-        return { items: d.items.map(normKK), pagination: d.params?.pagination || {} };
-      } catch (e) { }
-    }
+    try {
+      const b = CFG.providers[0].base;
+      const j = await jget(`${b}/v1/api/tim-kiem?${qs({ keyword: q, page })}`);
+      const d = j.data || {};
+      if (!d.items) throw new Error('empty');
+      return { items: d.items.map(normKK), pagination: d.params?.pagination || {} };
+    } catch (e) { /* fall through to the backup provider */ }
     const j = await jget(`${CFG.providers[1].base}/api/films/search?keyword=${encodeURIComponent(q)}`);
     return { items: (j.items || []).map(normNG), pagination: { totalPages: 1, currentPage: 1 } };
   },
 
   async detail(slug) {
-    for (let i = 0; i < 1; i++) {
-      try {
-        const j = await jget(`${CFG.providers[i].base}/phim/${encodeURIComponent(slug)}`);
-        if (j.movie) return normDetailKK(j);
-      } catch (e) { }
-    }
+    try {
+      const j = await jget(`${CFG.providers[0].base}/phim/${encodeURIComponent(slug)}`);
+      if (j.movie) return normDetailKK(j);
+    } catch (e) { /* fall through to the backup provider */ }
     const j = await jget(`${CFG.providers[1].base}/api/film/${encodeURIComponent(slug)}`);
     return normDetailNG(j);
   },
 
   async taxa(kind) { // kind: 'the-loai' (genres) | 'quoc-gia' (countries)
     const j = await jget(`${CFG.providers[0].base}/v1/api/${kind}`);
-    return ((j.data && j.data.items) || []).map(x => ({ name: x.name, slug: x.slug }));
+    const items = ((j.data && j.data.items) || []).map(x => ({ name: x.name, slug: x.slug }));
+    if (!items.length) throw new Error('empty');
+    return items;
   }
 };
 
@@ -381,8 +382,14 @@ const COUNTRY_CHIPS = [
 ];
 
 let heroTimer = null, heroData = [];
+let navSeq = 0; // incremented on every navigation; async renders discard stale results
+
+function stopHero() {
+  if (heroTimer) { clearInterval(heroTimer); heroTimer = null; }
+}
 
 async function renderHome() {
+  const seq = navSeq;
   const heroEl = $('#hero'), railsEl = $('#rails');
   railsEl.innerHTML = HOME_RAILS.map(r => `<section class="rail-block"><div class="rail-head"><h2>${esc(r.title)}</h2></div><div class="rail">${'<div class="card"><div class="card-poster" style="animation:sh 1.4s infinite;background:linear-gradient(100deg,#101016 30%,#191922 50%,#101016 70%);background-size:200% 100%"></div></div>'.repeat(7)}</div></section>`).join('');
 
@@ -391,14 +398,16 @@ async function renderHome() {
   // hero
   try {
     const top = await API.list({ type: 'phim-chieu-rap', page: 1 });
+    if (seq !== navSeq) return; // user navigated away while loading
     heroData = top.items.filter(x => x.thumb || x.poster).slice(0, CFG.heroCount);
     paintHero(0);
-    if (heroTimer) clearInterval(heroTimer);
+    stopHero();
     if (heroData.length > 1) {
       let i = 0;
       heroTimer = setInterval(() => { i = (i + 1) % heroData.length; paintHero(i); }, CFG.heroRotate);
     }
   } catch (e) {
+    if (seq !== navSeq) return;
     heroEl.innerHTML = '';
   }
 
@@ -409,6 +418,7 @@ async function renderHome() {
       return railHTML(r.title, res.items.slice(0, 18), r.href);
     } catch (e) { return ''; }
   }));
+  if (seq !== navSeq) return; // user navigated away while loading
   railsEl.innerHTML = blocks.filter(Boolean).join('') || `<div class="empty"><p>Chưa tải được danh sách phim, thử tải lại trang.</p></div>`;
   renderContinueRail();
 }
@@ -456,7 +466,7 @@ function renderChips() {
 }
 
 /* ================= CATALOG / FILTERS ================= */
-const catState = { type: 'phim-chieu-rap', country: '', category: '', catname: '', year: '', page: 1, totalPages: 1, loading: false, first: true };
+const catState = { type: 'phim-chieu-rap', country: '', category: '', catname: '', year: '', page: 1, totalPages: 1, loading: false, first: true, reqId: 0 };
 
 async function renderCatalog(params) {
   catState.type = params.get('type') || 'phim-chieu-rap';
@@ -476,7 +486,7 @@ async function renderCatalog(params) {
   $('#loadMore').hidden = true;
 
   renderFilters();
-  await loadCatalogPage();
+  await loadCatalogPage(true);
 }
 
 function renderFilters() {
@@ -494,31 +504,36 @@ function renderFilters() {
   });
 }
 
-async function loadCatalogPage() {
-  if (catState.loading) return;
+async function loadCatalogPage(force) {
+  if (catState.loading && !force) return;
+  const req = ++catState.reqId; // token: any newer request invalidates this one
   catState.loading = true;
   const btn = $('#loadMore');
   btn.textContent = 'Đang tải…';
   try {
     const res = await API.list({ type: catState.type, country: catState.country, category: catState.category, year: catState.year, page: catState.page });
+    if (req !== catState.reqId) return; // stale response, a newer filter change won
     const items = res.items.filter(x => x.slug);
     if (catState.first) $('#catGrid').innerHTML = '';
     $('#catGrid').insertAdjacentHTML('beforeend', items.map(cardHTML).join(''));
     catState.totalPages = res.pagination?.totalPages || 1;
     const total = res.pagination?.totalItems || items.length;
     $('#catSub').textContent = `${Number(total).toLocaleString('vi-VN')} phim · trang ${catState.page}/${catState.totalPages}`;
+    if (res.degraded) $('#catSub').textContent += ' · nguồn phụ: bộ lọc quốc gia/thể loại/năm không áp dụng';
     $('#catEmpty').hidden = !(catState.first && !items.length);
     btn.hidden = catState.page >= catState.totalPages || !catState.totalPages;
     btn.textContent = 'Tải thêm';
   } catch (e) {
+    if (req !== catState.reqId) return;
     $('#catSub').textContent = 'Không tải được dữ liệu. Thử lại sau ít phút.';
   } finally {
-    catState.first = false; catState.loading = false;
+    catState.first = false;
+    if (req === catState.reqId) catState.loading = false;
   }
 }
 
 /* ================= SEARCH ================= */
-const searchState = { q: '', page: 1, total: 1 };
+const searchState = { q: '', page: 1, total: 1, reqId: 0, loading: false };
 
 async function renderSearch(params) {
   const q = (params.get('q') || '').trim();
@@ -527,13 +542,17 @@ async function renderSearch(params) {
   $('#sSub').textContent = 'Đang tìm…';
   $('#sGrid').innerHTML = '';
   $('#sMore').hidden = true;
-  if (!q) { $('#sSub').textContent = ''; return; }
-  fetchSearch(true);
+  if (!q) { $('#sSub').textContent = ''; $('#sGrid').innerHTML = ''; $('#sMore').hidden = true; return; }
+  fetchSearch(true, true);
 }
 
-async function fetchSearch(reset) {
+async function fetchSearch(reset, force) {
+  if (searchState.loading && !force) return;
+  const req = ++searchState.reqId; // token: any newer request invalidates this one
+  searchState.loading = true;
   try {
     const res = await API.search(searchState.q, searchState.page);
+    if (req !== searchState.reqId) return; // stale response, a newer search won
     const items = res.items.filter(x => x.slug);
     if (reset) $('#sGrid').innerHTML = '';
     $('#sGrid').insertAdjacentHTML('beforeend', items.map(cardHTML).join(''));
@@ -542,19 +561,28 @@ async function fetchSearch(reset) {
     const tp = res.pagination?.totalPages || 1;
     $('#sMore').hidden = searchState.page >= tp;
   } catch (e) {
+    if (req !== searchState.reqId) return;
     $('#sSub').textContent = 'Lỗi tải dữ liệu, thử lại giúp mình nhé.';
+  } finally {
+    if (req === searchState.reqId) searchState.loading = false;
   }
 }
 
 /* ================= DETAIL ================= */
 async function renderDetail(slug) {
+  const seq = navSeq;
   const box = $('#detailBody');
   box.innerHTML = `<div class="detail-hero"><div class="detail-in"><div class="detail-poster" style="animation:sh 1.4s infinite;background:linear-gradient(100deg,#101016 30%,#191922 50%,#101016 70%);background-size:200% 100%"></div><div class="detail-main"><h1>Đang tải…</h1></div></div></div>`;
-  setHash('#/phim/' + slug);
 
   let m;
   try { m = await API.detail(slug); }
-  catch (e) { box.innerHTML = `<div class="page-head"><h1>Không tìm thấy phim</h1><p class="muted">Phim này có thể đã bị nguồn gỡ. <a href="#/" style="color:var(--gold)">Về trang chủ</a></p></div>`; return; }
+  catch (e) {
+    if (seq !== navSeq) return; // user navigated away while loading
+    box.innerHTML = `<div class="page-head"><h1>Không tìm thấy phim</h1><p class="muted">Phim này có thể đã bị nguồn gỡ. <a href="#/" style="color:var(--gold)">Về trang chủ</a></p></div>`;
+    document.title = 'Không tìm thấy phim — MTDEY';
+    return;
+  }
+  if (seq !== navSeq) return; // user navigated away while loading
 
   document.title = m.name + ' — MTDEY';
 
@@ -670,6 +698,7 @@ async function renderDetail(slug) {
   if (relCat) {
     try {
       const r = await API.list({ type: 'phim-le', category: relCat, page: 1 });
+      if (seq !== navSeq) return; // user navigated away while loading
       const items = r.items.filter(x => x.slug !== m.slug).slice(0, 12);
       if (items.length) {
         $('#relatedBox').innerHTML = `<h2>Phim cùng thể loại</h2><div class="grid" style="padding:0">${items.map(cardHTML).join('')}</div>`;
@@ -683,7 +712,8 @@ async function renderDetail(slug) {
 /* ================= PLAYER ================= */
 const PL = {
   movie: null, servers: [], sIdx: 0, eIdx: 0, resume: 0,
-  dead: new Set(), hls: null, timer: null, embedMode: false
+  dead: new Set(), hls: null, timer: null, embedMode: false,
+  onCanplay: null
 };
 
 function openPlayer(movie, sIdx, eIdx, resumeAt) {
@@ -821,7 +851,10 @@ function startHls(url, sIdx, eIdx) {
     v.onerror = onFail;
   }
   v.addEventListener('playing', markPlay, { once: true });
-  v.addEventListener('canplay', () => { if (v.readyState >= 2) markPlay(); });
+  // replace (not stack) the canplay listener so it does not accumulate per episode
+  if (PL.onCanplay) v.removeEventListener('canplay', PL.onCanplay);
+  PL.onCanplay = () => { if (v.readyState >= 2) markPlay(); };
+  v.addEventListener('canplay', PL.onCanplay);
 }
 
 function startEmbed(url) {
@@ -923,7 +956,12 @@ function markNav(name) {
 }
 
 /* ================= ROUTER ================= */
+const BASE_TITLE = document.title;
+
 async function route() {
+  navSeq++;
+  stopHero();
+  document.title = BASE_TITLE;
   const h = location.hash || '#/';
   const [path, query] = h.slice(2).split('?');
   const params = new URLSearchParams(query || '');
@@ -965,10 +1003,13 @@ async function route() {
   window.addEventListener('hashchange', () => route());
   await route();
 
-  // footer taxonomy links
+  // footer taxonomy links; fall back to the static chip lists when the API is down
   try {
     const [cats, countries] = await Promise.all([API.taxa('the-loai'), API.taxa('quoc-gia')]);
     $('#footCats').innerHTML = cats.slice(0, 14).map(c => `<a href="#/ds?type=phim-le&category=${encodeURIComponent(c.slug)}&catname=${encodeURIComponent(c.name)}">${esc(c.name)}</a>`).join('');
     $('#footCountries').innerHTML = countries.slice(0, 14).map(c => `<a href="#/ds?type=phim-le&country=${encodeURIComponent(c.slug)}">${esc(c.name)}</a>`).join('');
-  } catch (e) { /* silent */ }
+  } catch (e) {
+    $('#footCats').innerHTML = TYPE_CHIPS.map(([s, n]) => `<a href="#/ds?type=${encodeURIComponent(s)}">${esc(n)}</a>`).join('');
+    $('#footCountries').innerHTML = COUNTRY_CHIPS.map(([s, n]) => `<a href="#/ds?type=phim-le&country=${encodeURIComponent(s)}">${esc(n)}</a>`).join('');
+  }
 })();

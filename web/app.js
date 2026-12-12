@@ -1239,7 +1239,7 @@ function loadHls() {
   return hlsLoading;
 }
 
-function startHls(url, sIdx, eIdx, retried) {
+function startHls(url, sIdx, eIdx, retried, mode) {
   const v = $('#video');
   v.hidden = false; $('#embed').hidden = true;
   let settled = false;
@@ -1261,13 +1261,13 @@ function startHls(url, sIdx, eIdx, retried) {
     if (settled) return;
     settled = true;
     if (PL.timer) { clearTimeout(PL.timer); PL.timer = null; }
-    // Source CDNs sometimes answer with a cached/edge 404 for the playlist:
-    // retry once with a cache-busting query before giving up on this server.
+    // Retry once with a cache-busting query (CDNs sometimes answer with a
+    // cached/edge 404) and the other playback path (native <-> hls.js).
     if (!retried) {
       const bust = url + (url.includes('?') ? '&' : '?') + '_r=' + Date.now();
       if (PL.hls) { PL.hls.destroy(); PL.hls = null; }
       v.pause(); v.removeAttribute('src'); v.load();
-      setTimeout(() => startHls(bust, sIdx, eIdx, true), 400);
+      setTimeout(() => startHls(bust, sIdx, eIdx, true, useNative ? 'hls' : 'native'), 400);
       return;
     }
     fail('Không phát được nguồn này.', sIdx, eIdx, url);
@@ -1275,13 +1275,12 @@ function startHls(url, sIdx, eIdx, retried) {
 
   PL.timer = setTimeout(() => { if (v.readyState < 2) onFail(); }, CFG.playTimeout);
 
-  // Safari and iOS play HLS natively, and hls.js over Safari's MSE pipeline is
-  // unreliable (stalls with 0:00 duration), so prefer the native path there.
-  // Chromium-based browsers (Android WebView included) answer "maybe" to
-  // canPlayType without really demuxing HLS, so gate on the Safari UA.
-  const ua = navigator.userAgent;
-  const isSafari = /Safari\//.test(ua) && !/(Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android)/.test(ua);
-  const nativeHls = isSafari && !!v.canPlayType('application/vnd.apple.mpegurl');
+  // Safari, iOS and Chrome for Android play HLS natively, while Chromium
+  // desktop needs hls.js; some WebViews answer "maybe" to canPlayType without
+  // really demuxing HLS. So try the advertised path first and, if it fails,
+  // retry once with the other one.
+  const canNative = !!v.canPlayType('application/vnd.apple.mpegurl');
+  const useNative = mode ? mode === 'native' : canNative;
   const nativePlay = () => {
     v.src = url;
     v.play().catch(() => { });
@@ -1289,7 +1288,7 @@ function startHls(url, sIdx, eIdx, retried) {
     // native HLS in Safari can reject the first play() while metadata loads
     v.addEventListener('loadedmetadata', () => { v.play().catch(() => { }); }, { once: true });
   };
-  if (!nativeHls && /\.m3u8(\?|$)/i.test(url)) {
+  if (!useNative && /\.m3u8(\?|$)/i.test(url)) {
     loadHls().then(Hls => {
       if (settled || PL.embedMode || PL.sIdx !== sIdx || PL.eIdx !== eIdx) return;
       if (!Hls || !Hls.isSupported()) { nativePlay(); return; }

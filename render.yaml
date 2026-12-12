@@ -27,3 +27,34 @@ services:
       - path: /index.html
         name: Cache-Control
         value: no-cache
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+      # versioned assets are busted with ?v=, so they can be cached forever
+      - path: /app.js
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /style.css
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /hls.min.js
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /favicon.svg
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /og-image.png
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /icon-180.png
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /icon-192.png
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /icon-512.png
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /manifest.webmanifest
+        name: Cache-Control
+        value: public, max-age=86400

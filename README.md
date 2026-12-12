@@ -14,6 +14,10 @@ MTDEY is a lightweight, serverless movie streaming front end — theatrical rele
 | Continue watching | Remembers movie / server / episode / playback position, shows a "Continue" rail on the home page and resumes at the exact second |
 | History page | Full watch history (`#/lich-su`) with progress bars, per-item delete and bulk clear |
 | Sharing metadata | Open Graph / Twitter cards plus JSON-LD `Movie` structured data on detail pages |
+| Favorites | Heart button on detail pages and a "Yêu thích" rail on the home page (`localStorage`); share button uses the Web Share API or copies the link |
+| Theme | Dark / light toggle in the top bar, remembered per device (defaults to the system preference) |
+| Performance | hls.js is fetched only when a source needs it, preconnect hints for the APIs and poster hosts, skeletons instead of layout jumps, immutable caching for `?v=` assets |
+| PWA | Web app manifest and a service worker that caches the app shell (the movie APIs, RoPhim proxy and video streams are never cached) |
 | RoPhim source | Extra relay-friendly source (`#/rophim`): hot list, detail and episodes played through the official embed player |
 
 ## How it works
@@ -87,6 +91,11 @@ Shortcuts are ignored while typing in a form field and during embed-iframe playb
 │   ├── hls.min.js        hls.js v1.5.17 (vendored)
 │   ├── og-image.png      1200×630 social sharing card
 │   ├── favicon.svg
+│   ├── manifest.webmanifest  PWA manifest
+│   ├── sw.js             service worker: app-shell cache, never the APIs or streams
+│   ├── icon-180.png      apple-touch-icon
+│   ├── icon-192.png      PWA icon
+│   ├── icon-512.png      PWA icon (also maskable)
 │   └── .api-proxy        provider list for internal reverse-proxy deploys (ignored by static hosting)
 ├── deploy.sh             one-shot nginx + Let's Encrypt installer for Ubuntu VPS
 ├── render.yaml           Render blueprint (static site) — used by "New → Blueprint"

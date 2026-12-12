@@ -368,6 +368,84 @@ const HIST = {
   clear() { try { localStorage.removeItem(this.KEY); } catch (e) { } }
 };
 
+/* ================= FAVORITES ================= */
+const FAV = {
+  KEY: 'mtdey_fav_v1',
+  MAX: 100,
+
+  all() {
+    try {
+      const a = JSON.parse(localStorage.getItem(this.KEY) || '[]');
+      return Array.isArray(a) ? a.filter(x => x && x.slug).sort((x, y) => (y.savedAt || 0) - (x.savedAt || 0)) : [];
+    } catch (e) { return []; }
+  },
+
+  write(list) {
+    try { localStorage.setItem(this.KEY, JSON.stringify(list.slice(0, this.MAX))); } catch (e) { }
+  },
+
+  has(slug) { return this.all().some(x => x.slug === slug); },
+
+  toggle(item) {
+    const on = !this.has(item.slug);
+    if (on) this.write([Object.assign({}, item, { savedAt: Date.now() })].concat(this.all().filter(x => x.slug !== item.slug)));
+    else this.remove(item.slug);
+    return on;
+  },
+
+  remove(slug) { this.write(this.all().filter(x => x.slug !== slug)); },
+
+  clear() { try { localStorage.removeItem(this.KEY); } catch (e) { } }
+};
+
+/* ================= THEME ================= */
+const THEME = {
+  KEY: 'mtdey_theme',
+  current() { return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'; },
+  apply(t) {
+    if (t === 'light') document.documentElement.dataset.theme = 'light';
+    else delete document.documentElement.dataset.theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = t === 'light' ? '#f6f4ee' : '#0a0a0d';
+    const btn = $('#themeBtn');
+    if (btn) btn.setAttribute('aria-pressed', t === 'light' ? 'true' : 'false');
+    try { localStorage.setItem(this.KEY, t); } catch (e) { }
+  },
+  toggle() { this.apply(this.current() === 'light' ? 'dark' : 'light'); }
+};
+
+/* ================= TOAST ================= */
+let toastTimer = null;
+function toast(msg) {
+  const el = $('#toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('on');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), 2400);
+}
+
+function shareMovie(m, slug) {
+  const url = location.origin + location.pathname + '#/phim/' + slug;
+  const data = { title: m.name + ' — MTDEY', text: m.origin || '', url };
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('Đã copy link phim'); } catch (e2) { toast('Không copy được link'); }
+    ta.remove();
+  };
+  if (navigator.share) {
+    navigator.share(data).catch(e => { if (!e || e.name !== 'AbortError') fallback(); });
+    return;
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => toast('Đã copy link phim')).catch(fallback);
+    return;
+  }
+  fallback();
+}
+
 function TOTAL_EPS(m) {
   return (m.episodes || []).reduce((n, s) => Math.max(n, (s.data || []).length), 0) || 0;
 }
@@ -437,6 +515,41 @@ function renderContinueRail() {
     HIST.remove(b.dataset.del);
     renderContinueRail();
   });
+}
+
+function favCardHTML(f) {
+  return `<a class="card" href="#/phim/${esc(f.slug)}" data-slug="${esc(f.slug)}">
+    <div class="card-poster" data-ph="${esc(f.name)}">
+      <img src="${esc(f.poster)}" alt="${esc(f.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+           onerror="this.closest('.card-poster').classList.add('noimg');this.remove()">
+      <div class="card-ph"><span>${esc(f.name)}</span></div>
+      <div class="card-shade"></div>
+      <div class="card-play"><span>▶</span></div>
+      <span class="hist-del" data-fdel="${esc(f.slug)}" role="button" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">✕</span>
+    </div>
+    <div class="card-info">
+      <h3 class="card-title">${esc(f.name)}</h3>
+      <p class="card-sub">${esc([f.year, f.quality].filter(Boolean).join(' · '))}</p>
+    </div>
+  </a>`;
+}
+
+function renderFavRail() {
+  const wrap = $('#favWrap'), rail = $('#favRail');
+  if (!wrap || !rail) return;
+  const list = FAV.all();
+  if (!list.length) { wrap.hidden = true; rail.innerHTML = ''; return; }
+  wrap.hidden = false;
+  rail.innerHTML = list.map(favCardHTML).join('');
+  $$('#favRail .hist-del').forEach(b => b.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    FAV.remove(b.dataset.fdel);
+    renderFavRail();
+  });
+  const clear = $('#favClear');
+  if (clear) clear.onclick = () => {
+    if (confirm('Xoá toàn bộ danh sách yêu thích trên máy này?')) { FAV.clear(); renderFavRail(); toast('Đã xoá yêu thích'); }
+  };
 }
 
 function renderHistory() {
@@ -530,7 +643,7 @@ function stopHero() {
 async function renderHome() {
   const seq = navSeq;
   const heroEl = $('#hero'), railsEl = $('#rails');
-  railsEl.innerHTML = HOME_RAILS.map(r => `<section class="rail-block"><div class="rail-head"><h2>${esc(r.title)}</h2></div><div class="rail">${'<div class="card"><div class="card-poster" style="animation:sh 1.4s infinite;background:linear-gradient(100deg,#101016 30%,#191922 50%,#101016 70%);background-size:200% 100%"></div></div>'.repeat(7)}</div></section>`).join('');
+  railsEl.innerHTML = HOME_RAILS.map(r => `<section class="rail-block"><div class="rail-head"><h2>${esc(r.title)}</h2></div><div class="rail">${'<div class="card"><div class="card-poster skel"></div></div>'.repeat(7)}</div></section>`).join('');
 
   renderChips();
 
@@ -560,6 +673,7 @@ async function renderHome() {
   if (seq !== navSeq) return; // user navigated away while loading
   railsEl.innerHTML = blocks.filter(Boolean).join('') || `<div class="empty"><p>Chưa tải được danh sách phim, thử tải lại trang.</p></div>`;
   renderContinueRail();
+  renderFavRail();
 }
 
 function paintHero(i) {
@@ -576,7 +690,7 @@ function paintHero(i) {
   ].filter(Boolean).join('');
 
   heroEl.innerHTML = `<div class="hero-card">
-    <img class="hero-bg" src="${esc(it.thumb || it.poster)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">
+    <img class="hero-bg" src="${esc(it.thumb || it.poster)}" alt="" referrerpolicy="no-referrer" fetchpriority="high" decoding="async" onerror="this.style.display='none'">
     <div class="hero-shade"></div>
     <div class="hero-in">
       <span class="hero-tag">● Phim chiếu rạp · Phụ đề Việt</span>
@@ -773,7 +887,7 @@ function updateMeta(m) {
 async function renderDetail(slug) {
   const seq = navSeq;
   const box = $('#detailBody');
-  box.innerHTML = `<div class="detail-hero"><div class="detail-in"><div class="detail-poster" style="animation:sh 1.4s infinite;background:linear-gradient(100deg,#101016 30%,#191922 50%,#101016 70%);background-size:200% 100%"></div><div class="detail-main"><h1>Đang tải…</h1></div></div></div>`;
+  box.innerHTML = `<div class="detail-hero"><div class="detail-in"><div class="detail-poster skel"></div><div class="detail-main"><h1>Đang tải…</h1></div></div></div>`;
 
   let m;
   try { m = slug.startsWith('ro:') ? await RO.detail(slug.slice(3)) : await API.detail(slug); }
@@ -823,6 +937,8 @@ async function renderDetail(slug) {
           ${hasEps ? `<button class="btn solid" id="watchBtn">▶ ${resume ? `Xem tiếp${histEps(hs) ? ' ' + esc(histEps(hs)) : ''}` : 'Xem phim'}</button>` : `<span class="badge line-gold">Nguồn chưa có tập phim</span>`}
           ${hasEps && resume ? `<button class="btn ghost" id="watchStart">↺ Xem từ đầu</button>` : ''}
           ${m.trailer ? `<a class="btn ghost" href="${esc(m.trailer)}" target="_blank" rel="noopener">Xem trailer</a>` : ''}
+          <button class="btn ghost fav-btn${FAV.has(slug) ? ' on' : ''}" id="favBtn">${FAV.has(slug) ? '♥ Đã yêu thích' : '♡ Yêu thích'}</button>
+          <button class="btn ghost" id="shareBtn">⧉ Chia sẻ</button>
         </div>
         ${resume ? `<p class="resume-note">Bạn đang xem dở ${histEps(hs) ? `<b>${esc(histEps(hs))}</b> ` : ''}· ${esc(fmtClock(hs.time))}${histLeft(hs) ? ' · ' + esc(histLeft(hs)) : ''}</p>` : ''}
       </div>
@@ -894,6 +1010,17 @@ async function renderDetail(slug) {
     const ws = $('#watchStart');
     if (ws) ws.onclick = () => openPlayer(m, 0, 0, 0);
   }
+
+  const favBtn = $('#favBtn');
+  if (favBtn) favBtn.onclick = () => {
+    const on = FAV.toggle({ slug, name: m.name, poster: m.poster || m.thumb || '', year: m.year || '', quality: m.quality || '' });
+    favBtn.textContent = on ? '♥ Đã yêu thích' : '♡ Yêu thích';
+    favBtn.classList.toggle('on', on);
+    toast(on ? 'Đã thêm vào yêu thích' : 'Đã bỏ yêu thích');
+    renderFavRail();
+  };
+  const shareBtn = $('#shareBtn');
+  if (shareBtn) shareBtn.onclick = () => shareMovie(m, slug);
 
   // related movies
   const relCat = m.cats[0]?.slug;
@@ -1096,6 +1223,22 @@ function seekResume(v) {
   PL.resume = 0;
 }
 
+// hls.js is only fetched the first time a non-native HLS source needs it
+let hlsLoading = null;
+function loadHls() {
+  if (window.Hls) return Promise.resolve(window.Hls);
+  if (!hlsLoading) {
+    hlsLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'hls.min.js';
+      s.onload = () => resolve(window.Hls);
+      s.onerror = () => { hlsLoading = null; reject(new Error('hls.js failed to load')); };
+      document.head.appendChild(s);
+    });
+  }
+  return hlsLoading;
+}
+
 function startHls(url, sIdx, eIdx, retried) {
   const v = $('#video');
   v.hidden = false; $('#embed').hidden = true;
@@ -1135,28 +1278,35 @@ function startHls(url, sIdx, eIdx, retried) {
   // Safari and iOS play HLS natively, and hls.js over Safari's MSE pipeline is
   // unreliable (stalls with 0:00 duration), so prefer the native path there.
   const nativeHls = !!v.canPlayType('application/vnd.apple.mpegurl');
-  if (window.Hls && !nativeHls && Hls.isSupported() && /\.m3u8(\?|$)/i.test(url)) {
-    const hls = new Hls({
-      maxBufferLength: 30,
-      manifestLoadingTimeOut: 9000,
-      manifestLoadingMaxRetry: 1,
-      fragLoadingMaxRetry: 2
-    });
-    PL.hls = hls;
-    hls.loadSource(url);
-    hls.attachMedia(v);
-    hls.on(Hls.Events.MANIFEST_PARSED, () => { buildQualChips(hls); v.play().catch(() => { }); });
-    hls.on(Hls.Events.ERROR, (_, d) => {
-      if (!d.fatal) return;
-      if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); return; } catch (e) { } }
-      onFail();
-    });
-  } else {
+  const nativePlay = () => {
     v.src = url;
     v.play().catch(() => { });
     v.onerror = onFail;
     // native HLS in Safari can reject the first play() while metadata loads
     v.addEventListener('loadedmetadata', () => { v.play().catch(() => { }); }, { once: true });
+  };
+  if (!nativeHls && /\.m3u8(\?|$)/i.test(url)) {
+    loadHls().then(Hls => {
+      if (settled || PL.embedMode || PL.sIdx !== sIdx || PL.eIdx !== eIdx) return;
+      if (!Hls || !Hls.isSupported()) { nativePlay(); return; }
+      const hls = new Hls({
+        maxBufferLength: 30,
+        manifestLoadingTimeOut: 9000,
+        manifestLoadingMaxRetry: 1,
+        fragLoadingMaxRetry: 2
+      });
+      PL.hls = hls;
+      hls.loadSource(url);
+      hls.attachMedia(v);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => { buildQualChips(hls); v.play().catch(() => { }); });
+      hls.on(Hls.Events.ERROR, (_, d) => {
+        if (!d.fatal) return;
+        if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); return; } catch (e) { } }
+        onFail();
+      });
+    }).catch(() => { if (!settled) nativePlay(); });
+  } else {
+    nativePlay();
   }
   v.addEventListener('playing', markPlay, { once: true });
   // replace (not stack) the canplay listener so it does not accumulate per episode
@@ -1381,6 +1531,11 @@ async function route() {
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   bindChrome();
   upgradeMetaUrls();
+  const tb = $('#themeBtn');
+  if (tb) tb.onclick = () => THEME.toggle();
+  renderFavRail();
+  // PWA: cache the app shell so repeat visits open instantly
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
   window.addEventListener('hashchange', () => route());
   await route();
 

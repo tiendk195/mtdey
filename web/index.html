@@ -7,6 +7,20 @@
 <title>MTDEY — Phim chiếu rạp, phụ đề Việt</title>
 <meta name="description" content="MTDEY — kho phim lẻ, phim bộ, phim chiếu rạp từ mọi quốc gia, phụ đề Việt, xem online chất lượng cao, không cần đăng ký.">
 <meta name="theme-color" content="#0a0a0d">
+<script>
+/* apply the saved theme before first paint to avoid a flash of the wrong palette */
+try {
+  var t = localStorage.getItem('mtdey_theme');
+  if (!t && matchMedia('(prefers-color-scheme: light)').matches) t = 'light';
+  if (t === 'light') document.documentElement.dataset.theme = 'light';
+} catch (e) { }
+</script>
+<link rel="preconnect" href="https://phimapi.com">
+<link rel="preconnect" href="https://phimimg.com">
+<link rel="preconnect" href="https://phim.nguonc.com">
+<link rel="preconnect" href="https://rophimz.id">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="canonical" href="./">
 <meta property="og:site_name" content="MTDEY">
 <meta property="og:type" content="website">
@@ -22,7 +36,7 @@
 {"@context":"https://schema.org","@type":"WebSite","name":"MTDEY","inLanguage":"vi","url":"./"}
 </script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=1.2.1">
+<link rel="stylesheet" href="style.css?v=1.3.0">
 </head>
 <body>
 
@@ -55,6 +69,10 @@
       <input id="search" type="search" placeholder="Tìm phim, diễn viên..." autocomplete="off" aria-label="Tìm phim">
       <button id="searchBtn" class="search-go" aria-label="Tìm">Tìm</button>
     </div>
+    <button class="icon-btn theme-btn" id="themeBtn" aria-label="Chuyển giao diện sáng/tối" title="Sáng / Tối">
+      <svg class="i-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <svg class="i-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
     <button class="burger" id="burger" aria-label="Menu">
       <span></span><span></span><span></span>
     </button>
@@ -77,6 +95,13 @@
       <section class="rail-block">
         <div class="rail-head"><h2>Xem tiếp</h2><a href="#/lich-su">Lịch sử →</a><button class="cont-clear" id="contClear">Xoá lịch sử</button></div>
         <div class="rail" id="continueRail"></div>
+      </section>
+    </div>
+
+    <div class="rails cont-rails" id="favWrap" hidden>
+      <section class="rail-block">
+        <div class="rail-head"><h2>Yêu thích</h2><button class="cont-clear" id="favClear">Xoá tất cả</button></div>
+        <div class="rail" id="favRail"></div>
       </section>
     </div>
 
@@ -215,7 +240,7 @@
   </div>
 </div>
 
-<script src="hls.min.js"></script>
-<script src="app.js?v=1.2.1"></script>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js?v=1.3.0"></script>
 </body>
 </html>

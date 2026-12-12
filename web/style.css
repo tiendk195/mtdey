@@ -447,3 +447,59 @@ button{font-family:inherit}
 
 /* History page */
 .hist-actions{display:flex; justify-content:flex-end; margin:0 0 14px}
+
+/* ===== Theme toggle ===== */
+.theme-btn{width:38px; height:38px; flex:0 0 auto}
+.theme-btn svg{width:18px; height:18px}
+[data-theme="light"] .i-moon{display:none}
+html:not([data-theme="light"]) .i-sun{display:none}
+
+/* ===== Light theme ===== */
+[data-theme="light"]{
+  --bg:#f6f4ee;
+  --bg-soft:#ece9e1;
+  --panel:#ffffff;
+  --panel-2:#f4f1e9;
+  --line:rgba(28,24,16,.10);
+  --line-strong:rgba(28,24,16,.20);
+  --text:#1f1c16;
+  --muted:#6d685d;
+  --muted-2:#948f84;
+  --gold:#a8710a;
+  --gold-soft:rgba(168,113,10,.13);
+  --gold-line:rgba(168,113,10,.42);
+  --cyan:#0d7a90;
+  --shadow:0 24px 60px -28px rgba(40,32,12,.28);
+}
+[data-theme="light"] .topbar{background:linear-gradient(180deg, rgba(246,244,238,.95), rgba(246,244,238,.78))}
+[data-theme="light"] .hero-card{background:#e9e5da}
+[data-theme="light"] .hero-shade{background:
+  linear-gradient(90deg, rgba(246,244,238,.97) 0%, rgba(246,244,238,.86) 34%, rgba(246,244,238,.30) 66%, rgba(246,244,238,.55) 100%),
+  linear-gradient(0deg, rgba(246,244,238,.96), transparent 55%)}
+[data-theme="light"] .hero-title{text-shadow:none}
+[data-theme="light"] .detail-bg{filter:blur(26px) saturate(115%) brightness(1.2); opacity:.55}
+[data-theme="light"] .detail-hero::after{background:linear-gradient(0deg, var(--bg) 2%, rgba(246,244,238,.78) 55%, rgba(246,244,238,.60))}
+[data-theme="light"] .skip-intro{background:rgba(255,255,255,.92); color:#2a2620}
+[data-theme="light"] .nextup{background:rgba(246,244,238,.85)}
+[data-theme="light"] .nextup-label{color:#3a352c}
+[data-theme="light"] .icon-btn{background:rgba(0,0,0,.04)}
+[data-theme="light"] .icon-btn:hover{background:rgba(0,0,0,.08)}
+[data-theme="light"] .btn.ghost{background:rgba(0,0,0,.04)}
+[data-theme="light"] .btn.ghost:hover{background:rgba(0,0,0,.08)}
+[data-theme="light"] .mainnav a:hover{background:rgba(0,0,0,.05)}
+[data-theme="light"] .fchips a{background:rgba(0,0,0,.03)}
+[data-theme="light"] .spin{border-color:rgba(0,0,0,.15); border-top-color:var(--gold)}
+
+/* ===== Skeletons ===== */
+.skel{animation:sh 1.4s infinite; background:linear-gradient(100deg, var(--panel) 30%, var(--panel-2) 50%, var(--panel) 70%); background-size:200% 100%}
+
+/* ===== Toast + favorites ===== */
+.toast{
+  position:fixed; left:50%; bottom:26px; transform:translateX(-50%) translateY(12px);
+  z-index:300; background:var(--panel-2); color:var(--text); border:1px solid var(--line-strong);
+  border-radius:999px; padding:10px 18px; font-size:13.5px; font-weight:600;
+  box-shadow:0 14px 40px -12px rgba(0,0,0,.5); opacity:0; transition:.22s ease; pointer-events:none;
+}
+.toast.on{opacity:1; transform:translateX(-50%) translateY(0)}
+[data-theme="light"] .toast{box-shadow:0 14px 40px -12px rgba(40,32,12,.25)}
+.fav-btn.on{color:var(--gold); border-color:var(--gold-line)}

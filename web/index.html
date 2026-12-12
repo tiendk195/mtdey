@@ -22,7 +22,7 @@
 {"@context":"https://schema.org","@type":"WebSite","name":"MTDEY","inLanguage":"vi","url":"./"}
 </script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=1.1.4">
+<link rel="stylesheet" href="style.css?v=1.2.0">
 </head>
 <body>
 
@@ -46,6 +46,7 @@
       <a href="#/ds?type=phim-le" data-nav="le">Phim lẻ</a>
       <a href="#/ds?type=phim-bo" data-nav="bo">Phim bộ</a>
       <a href="#/ds?type=hoat-hinh" data-nav="hh">Hoạt hình</a>
+      <a href="#/rophim" data-nav="ro">RoPhim</a>
       <a href="#/lich-su" data-nav="hist">Lịch sử</a>
     </nav>
 
@@ -97,6 +98,15 @@
         <button class="btn ghost" onclick="location.hash='#/ds?type=phim-chieu-rap'">Xem phim chiếu rạp</button>
       </div>
     </div>
+  </section>
+
+  <!-- ROPHIM -->
+  <section class="view" id="view-rophim" hidden>
+    <div class="page-head">
+      <h1>RoPhim</h1>
+      <p class="muted" id="roSub">Nguồn phim xem được qua iCloud Private Relay.</p>
+    </div>
+    <div class="grid" id="roGrid"></div>
   </section>
 
   <!-- SEARCH -->
@@ -206,6 +216,6 @@
 </div>
 
 <script src="hls.min.js"></script>
-<script src="app.js?v=1.1.4"></script>
+<script src="app.js?v=1.2.0"></script>
 </body>
 </html>

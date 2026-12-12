@@ -24,6 +24,8 @@ const stripHtml = (s) => String(s || '').replace(/<br\s*\/?>/gi, '\n').replace(/
 const qs = (o) => Object.keys(o).filter(k => o[k] !== '' && o[k] != null).map(k => k + '=' + encodeURIComponent(o[k])).join('&');
 const initial = (n) => (String(n || '?').trim()[0] || '?').toUpperCase();
 const CDN = 'https://phimimg.com';
+const RO_BASE = '/ro'; // same-origin proxy to rophimz.id (render.yaml rewrite)
+const RO_EMBED = 'https://api.clubc.org/embed/';
 const img = (u) => {
   if (!u) return '';
   u = String(u).trim();
@@ -42,6 +44,16 @@ async function jget(url, opt) {
     const j = await r.json();
     if (j && (j.status === false || j.status === 'error')) throw new Error(j.msg || 'api error');
     return j;
+  } finally { clearTimeout(t); }
+}
+
+async function fetchText(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 14000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.text();
   } finally { clearTimeout(t); }
 }
 
@@ -88,6 +100,27 @@ function normNG(it) {
   };
 }
 
+function normRO(it) {
+  return {
+    slug: 'ro:' + it.slug,
+    name: it.name,
+    origin: it.origin_name || '',
+    poster: it.poster || it.thumbnail || '',
+    thumb: it.thumbnail || it.poster || '',
+    year: it.publish_year || '',
+    quality: it.quality || '',
+    lang: it.language || '',
+    epCur: it.episode_current || '',
+    epTotal: it.episode_total || '',
+    type: '',
+    cinema: false,
+    cats: (it.categories || []).map(c => ({ name: c.name, slug: c.slug })),
+    countries: (it.regions || []).map(c => ({ name: c.name, slug: c.slug })),
+    modified: it.updatedAt || '',
+    rating: Number(it.rating_star || it.imdb_rating || 0)
+  };
+}
+
 function normDetailKK(j) {
   const m = j.movie || {};
   const base = normKK(m);
@@ -126,6 +159,30 @@ function normDetailNG(j) {
     status: m.current_episode || '',
     trailer: '',
     episodes: eps
+  };
+}
+
+function normDetailRO(movie, eps) {
+  const base = normRO(movie);
+  const groups = [];
+  (eps || []).forEach(e => {
+    const name = e.server || 'Nguồn';
+    const g = groups.find(x => x.name === name);
+    if (g) g.data.push(e); else groups.push({ name, data: [e] });
+  });
+  return {
+    ...base,
+    content: stripHtml(movie.description || ''),
+    actors: (movie.actors || []).map(x => (x && x.name) || x).filter(Boolean),
+    directors: (movie.directors || []).map(x => (x && x.name) || x).filter(Boolean),
+    time: movie.episode_time ? movie.episode_time + "'" : '',
+    status: movie.episode_current || '',
+    trailer: movie.trailer_url || '',
+    type: movie.type === 'series' ? 'series' : 'single',
+    episodes: groups.map(g => ({
+      name: g.name,
+      data: g.data.map(e => ({ name: e.name || '', embed: RO_EMBED + e.id }))
+    }))
   };
 }
 
@@ -185,6 +242,56 @@ const API = {
     const items = ((j.data && j.data.items) || []).map(x => ({ name: x.name, slug: x.slug }));
     if (!items.length) throw new Error('empty');
     return items;
+  }
+};
+
+/* ================= ROPHIM (relay-friendly source) ================= */
+// Pull the first JSON object starting at `start` out of a string.
+function jsonAt(s, start) {
+  if (s[start] !== '{') return null;
+  let depth = 0, instr = false, esc = false;
+  for (let j = start; j < s.length; j++) {
+    const c = s[j];
+    if (instr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') instr = false;
+    } else if (c === '"') instr = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) {
+      try { return JSON.parse(s.slice(start, j + 1)); } catch (e) { return null; }
+    }
+  }
+  return null;
+}
+
+// The movie page is a Next.js RSC document: the flight payload is pushed as
+// escaped JSON string chunks. Concatenate them and pick the "movie" object
+// whose slug matches.
+function rscMovie(html, slug) {
+  const flight = Array.from(html.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g))
+    .map(m => { try { return JSON.parse(m[1]); } catch (e) { return ''; } }).join('');
+  let from = 0;
+  while (true) {
+    const i = flight.indexOf('"movie":', from);
+    if (i < 0) return null;
+    const obj = jsonAt(flight, flight.indexOf('{', i));
+    if (obj && obj.slug === slug) return obj;
+    from = i + 8;
+  }
+}
+
+const RO = {
+  async hot() {
+    const j = await jget(`${RO_BASE}/baseapi/api/v1/movies/hot`);
+    return (j.result || []).map(normRO);
+  },
+  async detail(slug) {
+    const movie = rscMovie(await fetchText(`${RO_BASE}/phim/${encodeURIComponent(slug)}`), slug);
+    if (!movie) throw new Error('not found');
+    let eps = [];
+    try { eps = await jget(`${RO_BASE}/baseapi/api/v1/episodes/by-idMovie/${movie.id}`); } catch (e) { /* no episodes */ }
+    return normDetailRO(movie, eps);
   }
 };
 
@@ -658,7 +765,7 @@ async function renderDetail(slug) {
   box.innerHTML = `<div class="detail-hero"><div class="detail-in"><div class="detail-poster" style="animation:sh 1.4s infinite;background:linear-gradient(100deg,#101016 30%,#191922 50%,#101016 70%);background-size:200% 100%"></div><div class="detail-main"><h1>Đang tải…</h1></div></div></div>`;
 
   let m;
-  try { m = await API.detail(slug); }
+  try { m = slug.startsWith('ro:') ? await RO.detail(slug.slice(3)) : await API.detail(slug); }
   catch (e) {
     if (seq !== navSeq) return; // user navigated away while loading
     box.innerHTML = `<div class="page-head"><h1>Không tìm thấy phim</h1><p class="muted">Phim này có thể đã bị nguồn gỡ. <a href="#/" style="color:var(--gold)">Về trang chủ</a></p></div>`;
@@ -791,6 +898,21 @@ async function renderDetail(slug) {
   }
 
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+}
+
+function renderRoPhim() {
+  const seq = navSeq;
+  const grid = $('#roGrid');
+  grid.innerHTML = '<p class="muted">Đang tải RoPhim…</p>';
+  RO.hot().then(items => {
+    if (seq !== navSeq) return; // user navigated away while loading
+    $('#roSub').textContent = `${items.length} phim đang hot · nguồn RoPhim · xem được qua iCloud Private Relay`;
+    grid.innerHTML = items.map(cardHTML).join('') || '<p class="muted">Chưa có phim.</p>';
+  }).catch(() => {
+    if (seq !== navSeq) return;
+    grid.innerHTML = '<div class="empty"><p>Không tải được RoPhim.</p><button class="btn ghost" id="roRetry">Thử lại</button></div>';
+    $('#roRetry').onclick = renderRoPhim;
+  });
 }
 
 /* ================= PLAYER ================= */
@@ -1189,7 +1311,7 @@ async function route() {
   const seg = path.split('/').filter(Boolean);
 
   // hide all views
-  ['home', 'catalog', 'search', 'detail', 'history'].forEach(v => $('#view-' + v).hidden = true);
+  ['home', 'catalog', 'search', 'detail', 'history', 'rophim'].forEach(v => $('#view-' + v).hidden = true);
   $('#mainnav').classList.remove('open');
 
   if (seg[0] === 'phim' && seg[1]) {
@@ -1209,6 +1331,13 @@ async function route() {
     $('#view-search').hidden = false;
     markNav('');
     await renderSearch(params);
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    return;
+  }
+  if (seg[0] === 'rophim') {
+    $('#view-rophim').hidden = false;
+    markNav('ro');
+    renderRoPhim();
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     return;
   }

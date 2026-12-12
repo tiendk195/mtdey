@@ -191,7 +191,7 @@ const API = {
 /* ================= WATCH HISTORY (Continue watching) ================= */
 const HIST = {
   KEY: 'mtdey_continue_v1',
-  MAX: 30,
+  MAX: 60,
 
   all() {
     try {
@@ -312,11 +312,29 @@ function renderContinueRail() {
   const list = HIST.all();
   if (!list.length) { wrap.hidden = true; rail.innerHTML = ''; return; }
   wrap.hidden = false;
-  rail.innerHTML = list.map(histCardHTML).join('');
+  // the home rail is a teaser; the full list lives on the history page
+  rail.innerHTML = list.slice(0, 12).map(histCardHTML).join('');
   $$('#continueRail .hist-del').forEach(b => b.onclick = (e) => {
     e.preventDefault(); e.stopPropagation();
     HIST.remove(b.dataset.del);
     renderContinueRail();
+  });
+}
+
+function renderHistory() {
+  const list = HIST.all();
+  const sub = $('#hSub'), clear = $('#histClear');
+  sub.textContent = list.length ? `${list.length} phim · lưu trên máy này` : '';
+  clear.hidden = !list.length;
+  clear.onclick = () => {
+    if (confirm('Xoá toàn bộ lịch sử xem trên máy này?')) { HIST.clear(); renderHistory(); }
+  };
+  $('#histGrid').innerHTML = list.map(histCardHTML).join('');
+  $('#histEmpty').hidden = !!list.length;
+  $$('#histGrid .hist-del').forEach(b => b.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    HIST.remove(b.dataset.del);
+    renderHistory();
   });
 }
 
@@ -1092,7 +1110,7 @@ async function route() {
   const seg = path.split('/').filter(Boolean);
 
   // hide all views
-  ['home', 'catalog', 'search', 'detail'].forEach(v => $('#view-' + v).hidden = true);
+  ['home', 'catalog', 'search', 'detail', 'history'].forEach(v => $('#view-' + v).hidden = true);
   $('#mainnav').classList.remove('open');
 
   if (seg[0] === 'phim' && seg[1]) {
@@ -1112,6 +1130,13 @@ async function route() {
     $('#view-search').hidden = false;
     markNav('');
     await renderSearch(params);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    return;
+  }
+  if (seg[0] === 'lich-su') {
+    $('#view-history').hidden = false;
+    markNav('hist');
+    renderHistory();
     window.scrollTo({ top: 0, behavior: 'instant' });
     return;
   }

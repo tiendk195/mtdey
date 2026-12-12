@@ -443,3 +443,6 @@ button{font-family:inherit}
 .nextup-label b{color:var(--gold); font-weight:700}
 .nextup-actions{display:flex; gap:10px}
 #toolRow{flex-wrap:wrap}
+
+/* History page */
+.hist-actions{display:flex; justify-content:flex-end; margin:0 0 14px}

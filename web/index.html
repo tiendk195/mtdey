@@ -32,6 +32,7 @@
       <a href="#/ds?type=phim-le" data-nav="le">Phim lẻ</a>
       <a href="#/ds?type=phim-bo" data-nav="bo">Phim bộ</a>
       <a href="#/ds?type=hoat-hinh" data-nav="hh">Hoạt hình</a>
+      <a href="#/lich-su" data-nav="hist">Lịch sử</a>
     </nav>
 
     <div class="searchwrap">
@@ -59,7 +60,7 @@
 
     <div class="rails cont-rails" id="continueWrap" hidden>
       <section class="rail-block">
-        <div class="rail-head"><h2>Xem tiếp</h2><button class="cont-clear" id="contClear">Xoá lịch sử</button></div>
+        <div class="rail-head"><h2>Xem tiếp</h2><a href="#/lich-su">Lịch sử →</a><button class="cont-clear" id="contClear">Xoá lịch sử</button></div>
         <div class="rail" id="continueRail"></div>
       </section>
     </div>
@@ -97,6 +98,22 @@
   <!-- DETAIL -->
   <section class="view" id="view-detail" hidden>
     <div id="detailBody"></div>
+  </section>
+
+  <!-- HISTORY -->
+  <section class="view" id="view-history" hidden>
+    <div class="page-head">
+      <h1>Lịch sử xem</h1>
+      <p id="hSub" class="muted"></p>
+    </div>
+    <div class="hist-actions">
+      <button class="btn ghost sm" id="histClear" hidden>Xoá toàn bộ lịch sử</button>
+    </div>
+    <div class="grid" id="histGrid"></div>
+    <div class="empty" id="histEmpty" hidden>
+      <p>Chưa có phim nào trong lịch sử xem.</p>
+      <a class="btn ghost" href="#/">Về trang chủ</a>
+    </div>
   </section>
 </main>
 

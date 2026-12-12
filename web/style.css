@@ -515,3 +515,5 @@ html:not([data-theme="light"]) .i-sun{display:none}
 [data-theme="light"] .person{color:#3a362e}
 [data-theme="light"] .hist-del{background:rgba(0,0,0,.55)}
 [data-theme="light"] .card-ph{color:var(--muted)}
+[data-theme="light"] .btn.solid{background:#8a5c05; color:#fff}
+[data-theme="light"] .badge.gold{background:#8a5c05; color:#fff}

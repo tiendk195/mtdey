@@ -1,5 +1,5 @@
 /* MTDEY service worker: cache the app shell, never the movie APIs or streams. */
-const VERSION = '1.3.3';
+const VERSION = '1.3.4';
 const CACHE = 'mtdey-shell-v' + VERSION;
 const SHELL = [
   './',

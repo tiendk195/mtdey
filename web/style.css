@@ -463,9 +463,9 @@ html:not([data-theme="light"]) .i-sun{display:none}
   --line:rgba(28,24,16,.10);
   --line-strong:rgba(28,24,16,.20);
   --text:#1f1c16;
-  --muted:#6d685d;
-  --muted-2:#948f84;
-  --gold:#a8710a;
+  --muted:#605c52;
+  --muted-2:#6b6659;
+  --gold:#946208;
   --gold-soft:rgba(168,113,10,.13);
   --gold-line:rgba(168,113,10,.42);
   --cyan:#0d7a90;

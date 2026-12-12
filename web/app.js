@@ -725,8 +725,6 @@ async function renderDetail(slug) {
 
       ${m.actors.length ? `<section class="section"><h2>Diễn viên</h2>
         <div class="people">${m.actors.slice(0, 24).map(a => `<span class="person"><i>${esc(initial(a))}</i>${esc(a)}</span>`).join('')}</div></section>` : ''}
-
-      <section class="section" id="relatedBox"></section>
     </div>
 
     <aside class="side-col">
@@ -743,7 +741,9 @@ async function renderDetail(slug) {
       ${m.cats.length ? `<div class="sidebox" style="margin-bottom:16px"><h3>Thể loại</h3><div class="tags">${m.cats.map(c => `<a class="tag" href="#/ds?type=${typeSlug}&category=${encodeURIComponent(c.slug)}&catname=${encodeURIComponent(c.name)}">${esc(c.name)}</a>`).join('')}</div></div>` : ''}
       ${m.countries.length ? `<div class="sidebox"><h3>Quốc gia</h3><div class="tags">${m.countries.map(c => `<a class="tag" href="#/ds?type=${typeSlug}&country=${encodeURIComponent(c.slug)}">${esc(c.name)}</a>`).join('')}</div></div>` : ''}
     </aside>
-  </div>`;
+  </div>
+
+  <div class="related-wrap"><section class="section" id="relatedBox"></section></div>`;
 
   // long description toggle
   const dt = $('#descText'), dm = $('#descMore');
@@ -790,7 +790,7 @@ async function renderDetail(slug) {
     } catch (e) { /* ignore */ }
   }
 
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 }
 
 /* ================= PLAYER ================= */
@@ -1186,21 +1186,21 @@ async function route() {
     $('#view-catalog').hidden = false;
     markNav(params.get('type') === 'phim-le' ? 'le' : params.get('type') === 'phim-bo' ? 'bo' : params.get('type') === 'hoat-hinh' ? 'hh' : 'rap');
     await renderCatalog(params);
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     return;
   }
   if (seg[0] === 'tim-kiem') {
     $('#view-search').hidden = false;
     markNav('');
     await renderSearch(params);
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     return;
   }
   if (seg[0] === 'lich-su') {
     $('#view-history').hidden = false;
     markNav('hist');
     renderHistory();
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     return;
   }
   $('#view-home').hidden = false;
@@ -1211,6 +1211,8 @@ async function route() {
 
 /* ================= BOOTSTRAP ================= */
 (async function init() {
+  // do not let the browser restore a stale horizontal offset on reload
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   bindChrome();
   upgradeMetaUrls();
   window.addEventListener('hashchange', () => route());

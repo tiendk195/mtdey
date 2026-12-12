@@ -274,7 +274,9 @@ button{font-family:inherit}
 .detail-origin{color:var(--muted); margin:0 0 12px; font-size:14.5px}
 .dmeta{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px}
 .dactions{display:flex; gap:10px; flex-wrap:wrap}
-.detail-body{max-width:1480px; margin:0 auto; padding:26px 22px 80px; display:grid; grid-template-columns:1fr 330px; gap:34px}
+.detail-body{max-width:1480px; margin:0 auto; padding:26px 22px 40px; display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:34px}
+.main-col,.side-col{min-width:0}
+.related-wrap{max-width:1480px; margin:0 auto; padding:0 22px 70px}
 .section{margin-bottom:30px}
 .section h2{font-size:16px; margin:0 0 12px; font-weight:800; letter-spacing:.01em; display:flex; align-items:center; gap:9px}
 .section h2::before{content:""; width:3px; height:15px; background:var(--gold); border-radius:2px}
@@ -297,7 +299,7 @@ button{font-family:inherit}
 .kv{display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-bottom:1px dashed rgba(255,255,255,.07); font-size:13.5px}
 .kv:last-child{border-bottom:0}
 .kv span:first-child{color:var(--muted-2)}
-.kv span:last-child{text-align:right; font-weight:600}
+.kv span:last-child{text-align:right; font-weight:600; overflow-wrap:anywhere}
 .tags{display:flex; flex-wrap:wrap; gap:7px; margin-top:4px}
 .tag{font-size:12.3px; padding:5px 11px; border-radius:7px; background:var(--panel-2); border:1px solid var(--line); color:#d9d6cf}
 .tag:hover{border-color:var(--gold-line); color:var(--gold)}
@@ -373,7 +375,6 @@ button{font-family:inherit}
   .burger{display:block}
   .searchwrap{width:min(300px,42vw)}
   .detail-body{grid-template-columns:1fr}
-  .sidebox{order:-1}
 }
 @media (max-width:760px){
   .topbar-inner{padding:10px 14px; gap:12px}
@@ -389,7 +390,7 @@ button{font-family:inherit}
   .hero-in{padding:20px 18px 22px; gap:11px; max-width:100%}
   .hero-desc{-webkit-line-clamp:2; font-size:13.5px}
   .hero-dots{right:16px; bottom:14px}
-  .filterbar,.rails,.grid,.filters,.page-head,.detail-body,.loadmore-wrap{padding-left:14px; padding-right:14px}
+  .filterbar,.rails,.grid,.filters,.page-head,.detail-body,.loadmore-wrap,.related-wrap{padding-left:14px; padding-right:14px}
   .grid{grid-template-columns:repeat(auto-fill,minmax(122px,1fr)); gap:16px 12px}
   .chips{-webkit-mask-image:linear-gradient(90deg,#000 90%,rgba(0,0,0,.15)); mask-image:linear-gradient(90deg,#000 90%,rgba(0,0,0,.15))}
   .rail .card{flex:0 0 132px}

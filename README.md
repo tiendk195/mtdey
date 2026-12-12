@@ -14,6 +14,7 @@ MTDEY is a lightweight, serverless movie streaming front end — theatrical rele
 | Continue watching | Remembers movie / server / episode / playback position, shows a "Continue" rail on the home page and resumes at the exact second |
 | History page | Full watch history (`#/lich-su`) with progress bars, per-item delete and bulk clear |
 | Sharing metadata | Open Graph / Twitter cards plus JSON-LD `Movie` structured data on detail pages |
+| RoPhim source | Extra relay-friendly source (`#/rophim`): hot list, detail and episodes played through the official embed player |
 
 ## How it works
 
@@ -32,6 +33,14 @@ providers: [
 - Posters and thumbnails are resolved against `https://phimimg.com` (`CDN` constant in `app.js`).
 - `m3u8` video streams are **always played directly by the viewer's browser** — never proxied. Proxying would saturate the host's bandwidth and datacenter IPs are usually blocked by CDN hotlink protection, while the viewer's residential IP plays fine.
 - `web/.api-proxy` is only consumed by an internal reverse-proxy deploy flow; static hosting (including the Render blueprint) ignores it.
+
+### RoPhim (relay-friendly source)
+
+RoPhim (`rophimz.id`) is an optional extra source reachable through networks where the main stream CDNs are blocked (for example iCloud Private Relay). It has no CORS headers, so `render.yaml` rewrites `/ro/*` to `https://rophimz.id/*` and the app talks to its own origin:
+
+- `#/rophim` lists hot movies (`/ro/baseapi/api/v1/movies/hot`).
+- Detail pages use prefixed slugs (`#/phim/ro:<slug>`): the movie object is read from the Next.js RSC payload of `/ro/phim/<slug>`, episodes come from `/ro/baseapi/api/v1/episodes/by-idMovie/<id>`.
+- Playback uses the official embed player (`https://api.clubc.org/embed/<episodeId>`), so playback position cannot be tracked for these titles.
 
 ### Continue watching
 
@@ -64,7 +73,7 @@ Shortcuts are ignored while typing in a form field and during embed-iframe playb
 
 ### Rendering & routing
 
-- Hash-based router (`#/`, `#/ds?...`, `#/tim-kiem?q=...`, `#/phim/<slug>`, `#/lich-su`) — five views toggled in `index.html`, one `app.js` renders into them.
+- Hash-based router (`#/`, `#/ds?...`, `#/tim-kiem?q=...`, `#/phim/<slug>`, `#/lich-su`, `#/rophim`) — six views toggled in `index.html`, one `app.js` renders into them.
 - All interpolation goes through `esc()` (HTML entity escaping), so third-party API strings can never inject markup.
 - `hls.min.js` (hls.js **v1.5.17**, Apache-2.0) is vendored locally so playback has no CDN dependency of its own.
 
@@ -91,7 +100,7 @@ Shortcuts are ignored while typing in a form field and during embed-iframe playb
 
 1. Push this repository to GitHub.
 2. In the Render dashboard: **New + → Blueprint**, select the repository, then **Apply Services**.
-3. `render.yaml` provisions a free static service publishing `./web` with hardened headers (`Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-cache` on `index.html`). No build step, no routes.
+3. `render.yaml` provisions a free static service publishing `./web` with hardened headers (`Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-cache` on `index.html`). No build step; the only route is the `/ro/*` RoPhim proxy rewrite.
 
 ### Deploy on any static host (Netlify / Vercel / Cloudflare Pages / GitHub Pages)
 

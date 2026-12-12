@@ -1277,7 +1277,11 @@ function startHls(url, sIdx, eIdx, retried) {
 
   // Safari and iOS play HLS natively, and hls.js over Safari's MSE pipeline is
   // unreliable (stalls with 0:00 duration), so prefer the native path there.
-  const nativeHls = !!v.canPlayType('application/vnd.apple.mpegurl');
+  // Chromium-based browsers (Android WebView included) answer "maybe" to
+  // canPlayType without really demuxing HLS, so gate on the Safari UA.
+  const ua = navigator.userAgent;
+  const isSafari = /Safari\//.test(ua) && !/(Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android)/.test(ua);
+  const nativeHls = isSafari && !!v.canPlayType('application/vnd.apple.mpegurl');
   const nativePlay = () => {
     v.src = url;
     v.play().catch(() => { });

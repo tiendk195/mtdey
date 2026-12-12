@@ -589,6 +589,68 @@ async function fetchSearch(reset, force) {
   }
 }
 
+/* ================= PAGE META (Open Graph / Twitter / JSON-LD) ================= */
+const META_DEFAULT = {
+  title: document.title,
+  desc: ($('meta[name="description"]') || {}).content || ''
+};
+
+function absUrl(u) {
+  if (!u) return '';
+  try { return new URL(u, location.href).href; } catch (e) { return u; }
+}
+
+function setMeta(sel, val) {
+  const el = $(sel);
+  if (el && val) el.setAttribute('content', val);
+}
+
+// The static meta uses relative URLs; social crawlers require absolute ones.
+function upgradeMetaUrls() {
+  [['meta[property="og:image"]', 'content'],
+   ['meta[name="twitter:image"]', 'content'],
+   ['meta[property="og:url"]', 'content'],
+   ['link[rel="canonical"]', 'href']].forEach(([sel, attr]) => {
+    const el = $(sel);
+    if (el) el.setAttribute(attr, absUrl(el.getAttribute(attr) || ''));
+  });
+}
+
+function updateMeta(m) {
+  const title = m.name ? `${m.name}${m.origin ? ' (' + m.origin + ')' : ''} — MTDEY` : META_DEFAULT.title;
+  const desc = (m.content || '').slice(0, 160) || META_DEFAULT.desc;
+  const image = absUrl(m.poster || m.thumb || 'og-image.png');
+
+  setMeta('meta[property="og:title"]', title);
+  setMeta('meta[property="og:description"]', desc);
+  setMeta('meta[property="og:type"]', 'video.movie');
+  setMeta('meta[property="og:image"]', image);
+  setMeta('meta[name="twitter:title"]', title);
+  setMeta('meta[name="twitter:description"]', desc);
+  setMeta('meta[name="twitter:image"]', image);
+
+  let ld = $('#ldjson-movie');
+  if (!ld) {
+    ld = document.createElement('script');
+    ld.type = 'application/ld+json';
+    ld.id = 'ldjson-movie';
+    document.head.appendChild(ld);
+  }
+  // JSON.stringify drops undefined fields, so absent data is simply omitted
+  ld.textContent = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'Movie',
+    name: m.name,
+    alternateName: m.origin || undefined,
+    description: (m.content || '').slice(0, 300) || undefined,
+    image: image || undefined,
+    datePublished: m.year || undefined,
+    genre: (m.cats || []).length ? m.cats.map(c => c.name) : undefined,
+    countryOfOrigin: (m.countries || []).length ? m.countries.map(c => c.name) : undefined,
+    inLanguage: 'vi'
+  });
+}
+
 /* ================= DETAIL ================= */
 async function renderDetail(slug) {
   const seq = navSeq;
@@ -606,6 +668,7 @@ async function renderDetail(slug) {
   if (seq !== navSeq) return; // user navigated away while loading
 
   document.title = m.name + ' — MTDEY';
+  updateMeta(m);
 
   const meta = [
     m.year ? `<span class="badge">${esc(m.year)}</span>` : '',
@@ -1149,6 +1212,7 @@ async function route() {
 /* ================= BOOTSTRAP ================= */
 (async function init() {
   bindChrome();
+  upgradeMetaUrls();
   window.addEventListener('hashchange', () => route());
   await route();
 

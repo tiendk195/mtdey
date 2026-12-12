@@ -344,7 +344,8 @@ button{font-family:inherit}
 .player-foot{padding:14px 18px 18px; display:flex; flex-direction:column; gap:12px}
 .player-foot .row{display:flex; gap:12px; align-items:center}
 .player-foot .lbl{font-size:12px; text-transform:uppercase; letter-spacing:.1em; color:var(--muted-2); flex:0 0 auto; font-weight:800}
-.epwrap{display:flex; gap:7px; overflow-x:auto; padding-bottom:3px; scrollbar-width:thin}
+.epwrap{display:grid; grid-template-columns:repeat(auto-fill,minmax(74px,1fr)); gap:7px; padding-bottom:3px}
+@media (min-width:760px){ .epwrap{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))} }
 .ep{
   flex:0 0 auto; min-width:42px; text-align:center; padding:7px 11px; border-radius:8px;
   background:var(--panel); border:1px solid var(--line); color:var(--muted);
@@ -517,3 +518,8 @@ html:not([data-theme="light"]) .i-sun{display:none}
 [data-theme="light"] .card-ph{color:var(--muted)}
 [data-theme="light"] .btn.solid{background:#8a5c05; color:#fff}
 [data-theme="light"] .badge.gold{background:#8a5c05; color:#fff}
+
+/* RoPhim search */
+.ro-search{display:flex; gap:8px; margin:0 0 18px; max-width:520px}
+.ro-search input{flex:1; min-width:0; background:var(--panel); border:1px solid var(--line-strong); color:var(--text); border-radius:10px; padding:9px 12px; font-size:14px; font-family:inherit}
+.ro-search input:focus{outline:none; border-color:var(--gold-line)}

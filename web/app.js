@@ -282,6 +282,10 @@ function rscMovie(html, slug) {
 }
 
 const RO = {
+  async search(q) {
+    const j = await jget(`${RO_BASE}/baseapi/api/v1/movies/search?keyword=${encodeURIComponent(q)}`);
+    return (j.result || []).map(normRO);
+  },
   async home() {
     const [hot, lists, weekly] = await Promise.allSettled([
       jget(`${RO_BASE}/baseapi/api/v1/movies/hot`),
@@ -583,7 +587,7 @@ function cardHTML(it, i = 0) {
   const sub = [it.year, it.countries && it.countries[0] ? it.countries[0].name : ''].filter(Boolean).join(' · ');
   return `<a class="card" href="#/phim/${esc(it.slug)}" data-slug="${esc(it.slug)}">
     <div class="card-poster" data-ph="${esc(it.name)}">
-      <img src="${esc(it.poster)}" alt="${esc(it.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+      <img src="${esc(it.thumb || it.poster)}" alt="${esc(it.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"
            onerror="this.closest('.card-poster').classList.add('noimg');this.remove()">
       <div class="card-ph"><span>${esc(it.name)}</span></div>
       <div class="card-top">
@@ -808,7 +812,15 @@ async function fetchSearch(reset, force) {
     if (req !== searchState.reqId) return; // stale response, a newer search won
     const items = res.items.filter(x => x.slug);
     if (reset) $('#sGrid').innerHTML = '';
-    $('#sGrid').insertAdjacentHTML('beforeend', items.map(cardHTML).join(''));
+    if (!items.length && reset) {
+      $('#sGrid').innerHTML = `<div class="empty" style="grid-column:1/-1">
+        <p>Không tìm thấy phim cho “${esc(searchState.q)}”.</p>
+        <p class="muted sm">Thử từ khoá ngắn hơn, hoặc duyệt danh sách phim.</p>
+        <a class="btn ghost" href="#/ds?type=phim-chieu-rap">Xem phim chiếu rạp</a>
+      </div>`;
+    } else {
+      $('#sGrid').insertAdjacentHTML('beforeend', items.map(cardHTML).join(''));
+    }
     const total = res.pagination?.totalItems ?? items.length;
     $('#sSub').textContent = items.length ? `${total ? Number(total).toLocaleString('vi-VN') + ' kết quả' : items.length + ' kết quả'}` : 'Không có phim nào khớp từ khoá này.';
     const tp = res.pagination?.totalPages || 1;
@@ -1041,6 +1053,11 @@ async function renderDetail(slug) {
 function renderRoPhim() {
   const seq = navSeq;
   const wrap = $('#roSections');
+  const input = $('#roSearch'), btn = $('#roSearchBtn');
+  if (input && btn) {
+    btn.onclick = () => { const q = input.value.trim(); q ? renderRoPhimSearch(q) : renderRoPhim(); };
+    input.onkeydown = (e) => { if (e.key === 'Enter') btn.click(); };
+  }
   wrap.innerHTML = '<p class="muted">Đang tải RoPhim…</p>';
   RO.home().then(sections => {
     if (seq !== navSeq) return; // user navigated away while loading
@@ -1060,6 +1077,29 @@ function renderRoPhim() {
     if (seq !== navSeq) return;
     wrap.innerHTML = '<div class="empty"><p>Không tải được RoPhim.</p><button class="btn ghost" id="roRetry">Thử lại</button></div>';
     $('#roRetry').onclick = renderRoPhim;
+  });
+}
+
+function renderRoPhimSearch(q) {
+  const seq = navSeq;
+  const wrap = $('#roSections');
+  wrap.innerHTML = '<p class="muted">Đang tìm trên RoPhim…</p>';
+  RO.search(q).then(items => {
+    if (seq !== navSeq) return;
+    const list = items.filter(x => x.slug);
+    $('#roSub').textContent = `${list.length} phim · nguồn RoPhim`;
+    wrap.innerHTML = `<section class="section">
+      <div class="rail-head"><h2>Kết quả cho “${esc(q)}”</h2><a href="#" id="roBack">← Về RoPhim</a></div>
+      <div class="grid">${list.map(cardHTML).join('') || '<p class="muted" style="grid-column:1/-1">Không có phim nào khớp.</p>'}</div>
+    </section>`;
+    $('#roBack').onclick = (e) => {
+      e.preventDefault();
+      $('#roSearch').value = '';
+      renderRoPhim();
+    };
+  }).catch(() => {
+    if (seq !== navSeq) return;
+    wrap.innerHTML = '<div class="empty"><p>Không tìm được trên RoPhim.</p></div>';
   });
 }
 

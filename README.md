@@ -18,7 +18,7 @@ MTDEY is a lightweight, serverless movie streaming front end — theatrical rele
 | Theme | Dark / light toggle in the top bar, remembered per device (defaults to the system preference) |
 | Performance | hls.js is fetched only when a source needs it, preconnect hints for the APIs and poster hosts, skeletons instead of layout jumps, immutable caching for `?v=` assets |
 | PWA | Web app manifest and a service worker that caches the app shell (the movie APIs, RoPhim proxy and video streams are never cached) |
-| RoPhim source | Extra relay-friendly source (`#/rophim`): hot list, detail and episodes played through the official embed player |
+| RoPhim source | Extra relay-friendly source (`#/rophim`): homepage collections, its own search box, detail and episodes played through the official embed player |
 
 ## How it works
 

@@ -36,7 +36,7 @@ try {
 {"@context":"https://schema.org","@type":"WebSite","name":"MTDEY","inLanguage":"vi","url":"./"}
 </script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=1.3.5">
+<link rel="stylesheet" href="style.css?v=1.4.0">
 </head>
 <body>
 
@@ -130,6 +130,10 @@ try {
     <div class="page-head">
       <h1>RoPhim</h1>
       <p class="muted" id="roSub">Nguồn phim xem được qua iCloud Private Relay.</p>
+    </div>
+    <div class="ro-search">
+      <input id="roSearch" type="search" placeholder="Tìm phim trên RoPhim…" autocomplete="off" aria-label="Tìm phim trên RoPhim">
+      <button class="btn ghost sm" id="roSearchBtn">Tìm</button>
     </div>
     <div id="roSections"></div>
   </section>
@@ -241,6 +245,6 @@ try {
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="app.js?v=1.3.5"></script>
+<script src="app.js?v=1.4.0"></script>
 </body>
 </html>

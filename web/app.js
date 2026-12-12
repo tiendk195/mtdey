@@ -980,7 +980,10 @@ function startHls(url, sIdx, eIdx) {
 
   PL.timer = setTimeout(() => { if (v.readyState < 2) onFail(); }, CFG.playTimeout);
 
-  if (window.Hls && Hls.isSupported() && /\.m3u8(\?|$)/i.test(url)) {
+  // Safari and iOS play HLS natively, and hls.js over Safari's MSE pipeline is
+  // unreliable (stalls with 0:00 duration), so prefer the native path there.
+  const nativeHls = !!v.canPlayType('application/vnd.apple.mpegurl');
+  if (window.Hls && !nativeHls && Hls.isSupported() && /\.m3u8(\?|$)/i.test(url)) {
     const hls = new Hls({
       maxBufferLength: 30,
       manifestLoadingTimeOut: 9000,
@@ -1000,6 +1003,8 @@ function startHls(url, sIdx, eIdx) {
     v.src = url;
     v.play().catch(() => { });
     v.onerror = onFail;
+    // native HLS in Safari can reject the first play() while metadata loads
+    v.addEventListener('loadedmetadata', () => { v.play().catch(() => { }); }, { once: true });
   }
   v.addEventListener('playing', markPlay, { once: true });
   // replace (not stack) the canplay listener so it does not accumulate per episode

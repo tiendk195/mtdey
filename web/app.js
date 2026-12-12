@@ -282,9 +282,20 @@ function rscMovie(html, slug) {
 }
 
 const RO = {
-  async hot() {
-    const j = await jget(`${RO_BASE}/baseapi/api/v1/movies/hot`);
-    return (j.result || []).map(normRO);
+  async home() {
+    const [hot, lists, weekly] = await Promise.allSettled([
+      jget(`${RO_BASE}/baseapi/api/v1/movies/hot`),
+      jget(`${RO_BASE}/baseapi/api/v1/lists/homepageLists?page=1&limit=6`),
+      jget(`${RO_BASE}/baseapi/api/v1/movies/view-weekly`)
+    ]);
+    const sections = [];
+    if (hot.status === 'fulfilled') sections.push({ title: 'Phim đang hot', items: (hot.value.result || []).map(normRO) });
+    if (lists.status === 'fulfilled') {
+      const cols = (lists.value.result && lists.value.result.collections) || [];
+      cols.forEach(c => sections.push({ title: c.name, items: (c.movies || []).map(normRO) }));
+    }
+    if (weekly.status === 'fulfilled') sections.push({ title: 'Xem nhiều tuần này', items: (weekly.value.result || []).map(normRO) });
+    return sections.filter(s => s.items.length);
   },
   async detail(slug) {
     const movie = rscMovie(await fetchText(`${RO_BASE}/phim/${encodeURIComponent(slug)}`), slug);
@@ -902,15 +913,25 @@ async function renderDetail(slug) {
 
 function renderRoPhim() {
   const seq = navSeq;
-  const grid = $('#roGrid');
-  grid.innerHTML = '<p class="muted">Đang tải RoPhim…</p>';
-  RO.hot().then(items => {
+  const wrap = $('#roSections');
+  wrap.innerHTML = '<p class="muted">Đang tải RoPhim…</p>';
+  RO.home().then(sections => {
     if (seq !== navSeq) return; // user navigated away while loading
-    $('#roSub').textContent = `${items.length} phim đang hot · nguồn RoPhim · xem được qua iCloud Private Relay`;
-    grid.innerHTML = items.map(cardHTML).join('') || '<p class="muted">Chưa có phim.</p>';
+    const seen = new Set();
+    let total = 0;
+    wrap.innerHTML = sections.map(s => {
+      const items = s.items.filter(it => {
+        if (!it.slug || seen.has(it.slug)) return false;
+        seen.add(it.slug); total++;
+        return true;
+      });
+      if (!items.length) return '';
+      return `<section class="section"><div class="rail-head"><h2>${esc(s.title)}</h2></div><div class="grid">${items.map(cardHTML).join('')}</div></section>`;
+    }).join('') || '<p class="muted">Chưa có phim.</p>';
+    $('#roSub').textContent = `${total} phim · nguồn RoPhim · xem được qua iCloud Private Relay`;
   }).catch(() => {
     if (seq !== navSeq) return;
-    grid.innerHTML = '<div class="empty"><p>Không tải được RoPhim.</p><button class="btn ghost" id="roRetry">Thử lại</button></div>';
+    wrap.innerHTML = '<div class="empty"><p>Không tải được RoPhim.</p><button class="btn ghost" id="roRetry">Thử lại</button></div>';
     $('#roRetry').onclick = renderRoPhim;
   });
 }

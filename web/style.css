@@ -503,3 +503,15 @@ html:not([data-theme="light"]) .i-sun{display:none}
 .toast.on{opacity:1; transform:translateX(-50%) translateY(0)}
 [data-theme="light"] .toast{box-shadow:0 14px 40px -12px rgba(40,32,12,.25)}
 .fav-btn.on{color:var(--gold); border-color:var(--gold-line)}
+
+/* Light theme contrast fixes: surfaces/text that were hardcoded for the dark palette */
+[data-theme="light"] .badge{background:rgba(28,24,16,.06); color:#2a2620}
+[data-theme="light"] .badge.gold{color:#171610}
+[data-theme="light"] .badge.sub{color:#0d1b1e}
+[data-theme="light"] .desc{color:#4b463c}
+[data-theme="light"] .tag{color:#3a362e}
+[data-theme="light"] .ep{color:#4a463c}
+[data-theme="light"] .chips .chip{color:#3f3a31}
+[data-theme="light"] .person{color:#3a362e}
+[data-theme="light"] .hist-del{background:rgba(0,0,0,.55)}
+[data-theme="light"] .card-ph{color:var(--muted)}

@@ -20,6 +20,7 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 
 /* ================= UTILITIES ================= */
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const deaccent = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
 const stripHtml = (s) => String(s || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
 const qs = (o) => Object.keys(o).filter(k => o[k] !== '' && o[k] != null).map(k => k + '=' + encodeURIComponent(o[k])).join('&');
 const initial = (n) => (String(n || '?').trim()[0] || '?').toUpperCase();
@@ -188,10 +189,11 @@ function normDetailRO(movie, eps) {
 
 /* ================= API LAYER (automatic provider failover) ================= */
 const API = {
-  async list({ type = 'phim-chieu-rap', page = 1, country = '', category = '', year = '' } = {}) {
+  async list({ type = 'phim-chieu-rap', page = 1, country = '', category = '', year = '', sort = 'new' } = {}) {
     try {
       const b = CFG.providers[0].base;
-      const url = `${b}/v1/api/danh-sach/${type}?${qs({ page, country, category, year, sort_field: 'modified.time', sort_type: 'desc' })}`;
+      const [sf, st] = ({ 'year-desc': ['year', 'desc'], 'year-asc': ['year', 'asc'] })[sort] || ['modified.time', 'desc'];
+      const url = `${b}/v1/api/danh-sach/${type}?${qs({ page, country, category, year, sort_field: sf, sort_type: st })}`;
       const j = await jget(url);
       const d = j.data || {};
       if (!d.items) throw new Error('empty');
@@ -573,6 +575,149 @@ function renderHistory() {
   });
 }
 
+/* ================= OFFLINE DOWNLOADS (PWA) ================= */
+// Saves an episode's HLS playlist, key(s) and segments in the Cache API so the
+// custom hls.js loader can play it back without network. Native HLS (Safari)
+// cannot read from the Cache API, so offline playback needs the hls.js path.
+const OFFLINE = {
+  CACHE: 'mtdey-offline-v1',
+  KEY: 'mtdey_offline_v1',
+  MAX: 20,
+
+  all() {
+    try {
+      const a = JSON.parse(localStorage.getItem(this.KEY) || '[]');
+      return Array.isArray(a) ? a.filter(x => x && x.url) : [];
+    } catch (e) { return []; }
+  },
+
+  write(list) {
+    try { localStorage.setItem(this.KEY, JSON.stringify(list.slice(0, this.MAX))); } catch (e) { }
+  },
+
+  has(url) { return this.all().some(x => x.url === url); },
+
+  get(url) { return this.all().find(x => x.url === url) || null; },
+
+  async remove(url) {
+    const list = this.all();
+    const entry = list.find(x => x.url === url);
+    if (entry && entry.keys && 'caches' in window) {
+      const cache = await caches.open(this.CACHE);
+      await Promise.all(entry.keys.map(k => cache.delete(k)));
+    }
+    this.write(list.filter(x => x.url !== url));
+  },
+
+  async download(entry, onProgress) {
+    if (!('caches' in window)) throw new Error('Trình duyệt không hỗ trợ lưu offline');
+    const cache = await caches.open(this.CACHE);
+    const keys = [];
+    const get = (u) => {
+      const c = new AbortController();
+      const t = setTimeout(() => c.abort(), 30000);
+      return fetch(u, { mode: 'cors', signal: c.signal }).finally(() => clearTimeout(t));
+    };
+    const fetchText = async (u) => {
+      const r = await get(u);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      await cache.put(u, r.clone());
+      keys.push(u);
+      return r.text();
+    };
+
+    const master = await fetchText(entry.url);
+    if (!master.startsWith('#EXTM3U')) throw new Error('Nguồn không phải HLS');
+    let mediaUrl = entry.url, media = master;
+    if (master.includes('#EXT-X-STREAM-INF')) {
+      let best = null, bw = -1, pending = null;
+      for (const l of master.split('\n').map(x => x.trim())) {
+        if (l.startsWith('#EXT-X-STREAM-INF')) { const m = l.match(/BANDWIDTH=(\d+)/); pending = m ? +m[1] : 0; }
+        else if (l && !l.startsWith('#') && pending != null) { if (pending > bw) { bw = pending; best = l; } pending = null; }
+      }
+      if (!best) throw new Error('Playlist rỗng');
+      mediaUrl = new URL(best, entry.url).href;
+      media = await fetchText(mediaUrl);
+    }
+
+    const uris = [];
+    for (const l of media.split('\n').map(x => x.trim())) {
+      if (!l) continue;
+      if (l.startsWith('#')) { const m = l.match(/URI="([^"]+)"/); if (m) uris.push(m[1]); }
+      else uris.push(l);
+    }
+    const all = [...new Set(uris.map(u => new URL(u, mediaUrl).href))];
+    if (!all.length) throw new Error('Playlist rỗng');
+
+    let done = 0;
+    for (const u of all) {
+      const r = await get(u);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      await cache.put(u, r.clone());
+      keys.push(u);
+      done++;
+      if (onProgress) onProgress(done / all.length);
+    }
+
+    const list = this.all().filter(x => x.url !== entry.url);
+    list.unshift(Object.assign({}, entry, { keys, savedAt: Date.now() }));
+    this.write(list);
+  }
+};
+
+// hls.js loader that serves any request already saved in the offline cache
+function offlineLoader(Hls) {
+  const Base = Hls.DefaultConfig.loader;
+  return class OfflineLoader extends Base {
+    load(context, config, callbacks) {
+      const fallback = () => super.load(context, config, callbacks);
+      if (!('caches' in window) || !context.url) return fallback();
+      caches.open(OFFLINE.CACHE).then(c => c.match(context.url)).then(hit => {
+        if (!hit) return fallback();
+        const isText = /\.m3u8(\?|$)/i.test(context.url);
+        (isText ? hit.text() : hit.arrayBuffer()).then(data => {
+          const now = performance.now();
+          const len = typeof data === 'string' ? data.length : data.byteLength;
+          callbacks.onSuccess({ url: context.url, data },
+            { aborted: false, loaded: len, retry: 0, total: len, chunkCount: 0, bwEstimate: 0, trequest: now, tfirst: now, tload: now }, context);
+        });
+      }).catch(fallback);
+    }
+  };
+}
+
+function updateDlBtn(ep) {
+  const b = $('#dlBtn');
+  if (!b) return;
+  b.onclick = null;
+  if (!ep || !ep.m3u8 || !('caches' in window)) { b.hidden = true; return; }
+  b.hidden = false;
+  const entry = OFFLINE.get(ep.m3u8);
+  if (entry) {
+    b.textContent = 'Đã tải ✓ (xoá)';
+    b.onclick = async () => {
+      await OFFLINE.remove(ep.m3u8);
+      updateDlBtn(ep);
+      toast('Đã xoá bản tải offline');
+    };
+  } else {
+    b.textContent = '⤓ Tải offline';
+    b.onclick = async () => {
+      if (b.disabled) return;
+      b.disabled = true;
+      try {
+        await OFFLINE.download({ url: ep.m3u8, slug: PL.movie.slug, name: PL.movie.name, poster: PL.movie.poster || PL.movie.thumb || '', sIdx: PL.sIdx, eIdx: PL.eIdx, epName: ep.name || '' },
+          p => { b.textContent = `Đang tải ${Math.round(p * 100)}%`; });
+        toast('Đã tải xong tập này, xem được khi mất mạng');
+        updateDlBtn(ep);
+      } catch (e) {
+        b.textContent = '⤓ Tải offline';
+        toast('Tải thất bại: ' + (e.message || 'lỗi mạng'));
+      } finally { b.disabled = false; }
+    };
+  }
+}
+
 /* ================= MOVIE CARDS ================= */
 function langBadge(it) {
   const l = (it.lang || '').toLowerCase();
@@ -723,13 +868,14 @@ function renderChips() {
 }
 
 /* ================= CATALOG / FILTERS ================= */
-const catState = { type: 'phim-chieu-rap', country: '', category: '', catname: '', year: '', page: 1, totalPages: 1, loading: false, first: true, reqId: 0 };
+const catState = { type: 'phim-chieu-rap', country: '', category: '', catname: '', year: '', sort: 'new', page: 1, totalPages: 1, loading: false, first: true, reqId: 0 };
 
 async function renderCatalog(params) {
   catState.type = params.get('type') || 'phim-chieu-rap';
   catState.country = params.get('country') || '';
   catState.category = params.get('category') || '';
   catState.year = params.get('year') || '';
+  catState.sort = params.get('sort') || 'new';
   catState.catname = params.get('catname') || '';
   catState.page = 1; catState.first = true;
 
@@ -752,9 +898,10 @@ function renderFilters() {
   $('#filters').innerHTML = `
     <div class="chips" id="fType">${TYPE_CHIPS.map(([s, n]) => `<button class="chip ${s === catState.type ? 'on' : ''}" data-k="type" data-v="${s}">${n}</button>`).join('')}</div>
     <div class="chips" id="fCountry"><button class="chip ${!catState.country ? 'on' : ''}" data-k="country" data-v="">Tất cả quốc gia</button>${COUNTRY_CHIPS.map(([s, n]) => `<button class="chip ${s === catState.country ? 'on' : ''}" data-k="country" data-v="${s}">${n}</button>`).join('')}</div>
-    <div class="chips" id="fYear"><button class="chip ${!catState.year ? 'on' : ''}" data-k="year" data-v="">Mọi năm</button>${years.map(v => `<button class="chip ${String(v) === catState.year ? 'on' : ''}" data-k="year" data-v="${v}">${v}</button>`).join('')}</div>`;
+    <div class="chips" id="fYear"><button class="chip ${!catState.year ? 'on' : ''}" data-k="year" data-v="">Mọi năm</button>${years.map(v => `<button class="chip ${String(v) === catState.year ? 'on' : ''}" data-k="year" data-v="${v}">${v}</button>`).join('')}</div>
+    <div class="chips" id="fSort"><span class="sep">Sắp xếp:</span>${[['new', 'Mới nhất'], ['year-desc', 'Năm ↓'], ['year-asc', 'Năm ↑']].map(([s, n]) => `<button class="chip ${s === catState.sort ? 'on' : ''}" data-k="sort" data-v="${s}">${n}</button>`).join('')}</div>`;
   $$('#filters .chip').forEach(b => b.onclick = () => {
-    const q = { type: catState.type, country: catState.country, category: catState.category, year: catState.year, catname: catState.catname };
+    const q = { type: catState.type, country: catState.country, category: catState.category, year: catState.year, sort: catState.sort, catname: catState.catname };
     q[b.dataset.k] = b.dataset.v;
     if (b.dataset.k === 'type' && catState.country) q.country = catState.country;
     setHash('#/ds?' + qs(q));
@@ -768,7 +915,7 @@ async function loadCatalogPage(force) {
   const btn = $('#loadMore');
   btn.textContent = 'Đang tải…';
   try {
-    const res = await API.list({ type: catState.type, country: catState.country, category: catState.category, year: catState.year, page: catState.page });
+    const res = await API.list({ type: catState.type, country: catState.country, category: catState.category, year: catState.year, sort: catState.sort, page: catState.page });
     if (req !== catState.reqId) return; // stale response, a newer filter change won
     const items = res.items.filter(x => x.slug);
     if (catState.first) $('#catGrid').innerHTML = '';
@@ -809,7 +956,18 @@ async function fetchSearch(reset, force) {
   const req = ++searchState.reqId; // token: any newer request invalidates this one
   searchState.loading = true;
   try {
-    const res = await API.search(searchState.q, searchState.page);
+    let res = await API.search(searchState.q, searchState.page);
+    let approxQ = '';
+    if (reset && !res.items.length) {
+      // typo/diacritic fallback: "dau la dai luc" should still find "Đấu La Đại Lục"
+      const alt = deaccent(searchState.q).replace(/\s+/g, ' ').trim();
+      if (alt && alt !== searchState.q) {
+        try {
+          const r2 = await API.search(alt, 1);
+          if (r2.items.length) { res = r2; approxQ = alt; }
+        } catch (e) { /* keep the empty result */ }
+      }
+    }
     if (req !== searchState.reqId) return; // stale response, a newer search won
     const items = res.items.filter(x => x.slug);
     if (reset) $('#sGrid').innerHTML = '';
@@ -824,6 +982,10 @@ async function fetchSearch(reset, force) {
     }
     const total = res.pagination?.totalItems ?? items.length;
     $('#sSub').textContent = items.length ? `${total ? Number(total).toLocaleString('vi-VN') + ' kết quả' : items.length + ' kết quả'}` : 'Không có phim nào khớp từ khoá này.';
+    if (approxQ) {
+      $('#sTitle').textContent = `Kết quả gần đúng cho “${approxQ}”`;
+      $('#sSub').textContent = `Không có kết quả chính xác cho “${searchState.q}” · ` + $('#sSub').textContent;
+    }
     const tp = res.pagination?.totalPages || 1;
     $('#sMore').hidden = searchState.page >= tp;
   } catch (e) {
@@ -1012,7 +1174,7 @@ async function renderDetail(slug) {
     const paintEps = (si) => {
       const s = servers[si];
       // mark the episode the viewer is on (or will resume) so it stands out
-      $('#dEps').innerHTML = s.data.map((e, i) => `<button class="ep${hs && hs.sIdx === si && hs.eIdx === i ? ' on' : ''}" data-s="${si}" data-e="${i}">${esc(e.name || ('Tập ' + (i + 1)))}</button>`).join('');
+      $('#dEps').innerHTML = s.data.map((e, i) => `<button class="ep${hs && hs.sIdx === si && hs.eIdx === i ? ' on' : ''}" data-s="${si}" data-e="${i}">${esc(e.name || ('Tập ' + (i + 1)))}${e.m3u8 && OFFLINE.has(e.m3u8) ? ' ⤓' : ''}</button>`).join('');
       $$('#dEps .ep').forEach(b => b.onclick = () => openPlayer(m, +b.dataset.s, +b.dataset.e));
       const on = $('#dEps .ep.on');
       if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -1219,6 +1381,7 @@ function stageReset() {
   $('#pError').hidden = true;
   cancelNextUp();
   $('#skipIntro').hidden = true;
+  $('#dlBtn').hidden = true;
   $('#qualChips').innerHTML = '';
   if (PL.hls) { PL.hls.destroy(); PL.hls = null; }
   if (PL.timer) { clearTimeout(PL.timer); PL.timer = null; }
@@ -1246,6 +1409,7 @@ function playAt(sIdx, eIdx, keepResume) {
       : rawName);
   $('#pEp').textContent = [server.name, epName, PL.movie.year].filter(Boolean).join(' · ');
   status('Đang kết nối nguồn phim…');
+  updateDlBtn(ep);
 
   if (ep.m3u8 && !PL.dead.has('s' + sIdx)) {
     startHls(ep.m3u8, sIdx, eIdx);
@@ -1338,6 +1502,7 @@ function startHls(url, sIdx, eIdx, retried, mode) {
       if (settled || PL.embedMode || PL.sIdx !== sIdx || PL.eIdx !== eIdx) return;
       if (!Hls || !Hls.isSupported()) { nativePlay(); return; }
       const hls = new Hls({
+        loader: offlineLoader(Hls),
         maxBufferLength: 30,
         manifestLoadingTimeOut: 9000,
         manifestLoadingMaxRetry: 1,

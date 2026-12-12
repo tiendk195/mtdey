@@ -7,8 +7,8 @@ MTDEY is a lightweight, serverless movie streaming front end — theatrical rele
 | Area | Details |
 |---|---|
 | Home | Rotating hero (5 theatrical picks), 10 curated rails by type / country / genre, skeleton loaders |
-| Catalog | Filter by type (theatrical / single / series / animation / TV shows), country, year; load-more pagination |
-| Search | Keyword search with pagination |
+| Catalog | Filter by type (theatrical / single / series / animation / TV shows), country, year; sort by newest / year; load-more pagination |
+| Search | Keyword search with pagination; falls back to the diacritic-stripped query when the exact one finds nothing |
 | Detail | Poster, original title, year, quality, runtime, genres, countries, full synopsis, cast, directors, related movies |
 | Player | Server (Vietsub / dubbing) and episode pickers, previous / next episode, hls.js playback, automatic failover to a healthy server when one dies, embed-iframe fallback, retry / switch-server UI, playback speed, HLS quality selector, Picture-in-Picture, keyboard shortcuts, skip intro, auto-next countdown |
 | Continue watching | Remembers movie / server / episode / playback position, shows a "Continue" rail on the home page and resumes at the exact second |
@@ -18,6 +18,7 @@ MTDEY is a lightweight, serverless movie streaming front end — theatrical rele
 | Theme | Dark / light toggle in the top bar, remembered per device (defaults to the system preference) |
 | Performance | hls.js is fetched only when a source needs it, preconnect hints for the APIs and poster hosts, skeletons instead of layout jumps, immutable caching for `?v=` assets |
 | PWA | Web app manifest and a service worker that caches the app shell (the movie APIs, RoPhim proxy and video streams are never cached) |
+| Offline | "Tải offline" in the player saves an episode's HLS playlist, key and segments in the Cache API; the hls.js loader plays them back with no network. Downloaded episodes are marked ⤓ in the episode list. Native HLS (Safari) cannot read the Cache API, so offline playback needs hls.js |
 | RoPhim source | Extra relay-friendly source (`#/rophim`): homepage collections, its own search box, detail and episodes played through the official embed player |
 
 ## How it works

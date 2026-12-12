@@ -505,6 +505,7 @@ html:not([data-theme="light"]) .i-sun{display:none}
 .toast.on{opacity:1; transform:translateX(-50%) translateY(0)}
 [data-theme="light"] .toast{box-shadow:0 14px 40px -12px rgba(40,32,12,.25)}
 .fav-btn.on{color:var(--gold); border-color:var(--gold-line)}
+.chips .sep{display:inline-flex; align-items:center; color:var(--muted); font-size:12.5px; padding:0 2px}
 
 /* Light theme contrast fixes: surfaces/text that were hardcoded for the dark palette */
 [data-theme="light"] .badge{background:rgba(28,24,16,.06); color:#2a2620}

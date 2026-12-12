@@ -1042,14 +1042,16 @@ function fail(msg, sIdx, eIdx, failedUrl) {
     setTimeout(() => playAt(nextServer, Math.min(eIdx, PL.servers[nextServer].data.length - 1)), 350);
     return;
   }
-  // fall back to this episode's embed iframe
-  if (ep && ep.embed && !PL.embedMode) {
-    startEmbed(ep.embed);
-    return;
-  }
   status('', false);
   $('#pError').hidden = false;
-  $('#pErrorText').textContent = msg + ' Thử đổi nguồn hoặc mở lại sau ít phút.';
+  $('#pErrorText').textContent = msg + ' Thử đổi nguồn hoặc mở lại sau ít phút. Nếu đang bật VPN hoặc iCloud Private Relay, hãy tắt cho trang này rồi bấm Thử lại.';
+  const alt = $('#pAlt');
+  if (ep && ep.embed && !PL.embedMode) {
+    alt.hidden = false;
+    alt.onclick = () => startEmbed(ep.embed);
+  } else {
+    alt.hidden = true;
+  }
   $('#pRetry').onclick = () => { PL.dead.delete('s' + sIdx); playAt(sIdx, eIdx); };
   $('#pOther').onclick = () => {
     let i = (sIdx + 1) % PL.servers.length;

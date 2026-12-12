@@ -795,6 +795,7 @@ const searchState = { q: '', page: 1, total: 1, reqId: 0, loading: false };
 async function renderSearch(params) {
   const q = (params.get('q') || '').trim();
   searchState.q = q; searchState.page = 1;
+  $('#search').value = q;
   $('#sTitle').textContent = `Kết quả cho “${q}”`;
   $('#sSub').textContent = 'Đang tìm…';
   $('#sGrid').innerHTML = '';
@@ -935,6 +936,7 @@ async function renderDetail(slug) {
     time: hs.time || 0
   } : null;
   if (resume) resume.eIdx = Math.min(Math.max(0, hs.eIdx || 0), servers[resume.sIdx].data.length - 1);
+  const startSi = resume ? resume.sIdx : 0;
 
   box.innerHTML = `
   <div class="detail-hero">
@@ -965,7 +967,7 @@ async function renderDetail(slug) {
 
       ${hasEps ? `<section class="section episodes">
         <h2>Tập phim</h2>
-        <div class="server-tabs" id="dServerTabs">${servers.map((s, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-s="${i}">${esc(s.name)} · ${s.data.length} tập</button>`).join('')}</div>
+        <div class="server-tabs" id="dServerTabs">${servers.map((s, i) => `<button class="chip ${i === startSi ? 'on' : ''}" data-s="${i}">${esc(s.name)} · ${s.data.length} tập</button>`).join('')}</div>
         <div class="epwrap" id="dEps"></div>
       </section>` : ''}
 
@@ -1009,10 +1011,13 @@ async function renderDetail(slug) {
   if (hasEps) {
     const paintEps = (si) => {
       const s = servers[si];
-      $('#dEps').innerHTML = s.data.map((e, i) => `<button class="ep" data-s="${si}" data-e="${i}">${esc(e.name || ('Tập ' + (i + 1)))}</button>`).join('');
+      // mark the episode the viewer is on (or will resume) so it stands out
+      $('#dEps').innerHTML = s.data.map((e, i) => `<button class="ep${hs && hs.sIdx === si && hs.eIdx === i ? ' on' : ''}" data-s="${si}" data-e="${i}">${esc(e.name || ('Tập ' + (i + 1)))}</button>`).join('');
       $$('#dEps .ep').forEach(b => b.onclick = () => openPlayer(m, +b.dataset.s, +b.dataset.e));
+      const on = $('#dEps .ep.on');
+      if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     };
-    paintEps(0);
+    paintEps(startSi);
     $$('#dServerTabs .chip').forEach(b => b.onclick = () => {
       $$('#dServerTabs .chip').forEach(x => x.classList.remove('on'));
       b.classList.add('on');

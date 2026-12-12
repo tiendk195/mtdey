@@ -899,7 +899,7 @@ function toggleFullscreen() {
 
 function stageReset() {
   const v = $('#video'), em = $('#embed');
-  v.pause(); v.removeAttribute('src'); v.load(); v.hidden = false;
+  v.pause(); v.removeAttribute('src'); v.load(); v.onerror = null; v.hidden = false;
   em.hidden = true; em.removeAttribute('src');
   $('#pError').hidden = true;
   cancelNextUp();
@@ -953,7 +953,7 @@ function seekResume(v) {
   PL.resume = 0;
 }
 
-function startHls(url, sIdx, eIdx) {
+function startHls(url, sIdx, eIdx, retried) {
   const v = $('#video');
   v.hidden = false; $('#embed').hidden = true;
   let settled = false;
@@ -975,6 +975,15 @@ function startHls(url, sIdx, eIdx) {
     if (settled) return;
     settled = true;
     if (PL.timer) { clearTimeout(PL.timer); PL.timer = null; }
+    // Source CDNs sometimes answer with a cached/edge 404 for the playlist:
+    // retry once with a cache-busting query before giving up on this server.
+    if (!retried) {
+      const bust = url + (url.includes('?') ? '&' : '?') + '_r=' + Date.now();
+      if (PL.hls) { PL.hls.destroy(); PL.hls = null; }
+      v.pause(); v.removeAttribute('src'); v.load();
+      setTimeout(() => startHls(bust, sIdx, eIdx, true), 400);
+      return;
+    }
     fail('Không phát được nguồn này.', sIdx, eIdx, url);
   };
 

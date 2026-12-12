@@ -134,6 +134,14 @@
       <video id="video" controls playsinline preload="metadata" poster=""></video>
       <iframe id="embed" hidden allowfullscreen allow="autoplay; encrypted-media; picture-in-picture"></iframe>
       <div class="pstatus" id="pStatus"><span class="spin"></span><span id="pStatusText">Đang kết nối nguồn phim…</span></div>
+      <button class="skip-intro" id="skipIntro" hidden>Bỏ qua mở đầu ⇥</button>
+      <div class="nextup" id="nextUp" hidden>
+        <p class="nextup-label">Tập tiếp theo sau <b id="nextUpCount">10</b>s</p>
+        <div class="nextup-actions">
+          <button class="btn solid sm" id="nextUpGo">▶ Xem ngay</button>
+          <button class="btn ghost sm" id="nextUpCancel">Huỷ</button>
+        </div>
+      </div>
       <div class="perror" id="pError" hidden>
         <p id="pErrorText">Không phát được nguồn này.</p>
         <div class="perror-actions">
@@ -150,6 +158,12 @@
       <div class="row">
         <label class="lbl">Tập</label>
         <div class="epwrap" id="epChips"></div>
+      </div>
+      <div class="row" id="toolRow" hidden>
+        <label class="lbl">Tuỳ chọn</label>
+        <div class="chips sm" id="speedChips"></div>
+        <div class="chips sm" id="qualChips"></div>
+        <button class="btn ghost sm" id="pipBtn" hidden>Khung nổi (PiP)</button>
       </div>
       <div class="row pnav">
         <button class="btn ghost sm" id="pPrev">← Tập trước</button>

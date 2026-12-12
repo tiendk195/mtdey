@@ -9,7 +9,10 @@ const CFG = {
     { id: 'kk', base: 'https://phimapi.com' },        // primary provider
     { id: 'ng', base: 'https://phim.nguonc.com' }     // fallback provider
   ],
-  playTimeout: 12000
+  playTimeout: 12000,
+  speeds: [0.5, 0.75, 1, 1.25, 1.5, 2],
+  skipIntroSec: 85,
+  nextCountdown: 10
 };
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -713,6 +716,7 @@ async function renderDetail(slug) {
 const PL = {
   movie: null, servers: [], sIdx: 0, eIdx: 0, resume: 0,
   dead: new Set(), hls: null, timer: null, embedMode: false,
+  rate: 1, nextTimer: null, skipUsed: false,
   onCanplay: null
 };
 
@@ -726,6 +730,10 @@ function openPlayer(movie, sIdx, eIdx, resumeAt) {
   document.body.style.overflow = 'hidden';
   $('#pTitle').textContent = movie.name;
   $('#video').poster = movie.poster || movie.thumb || '';
+  $('#toolRow').hidden = false;
+  PL.skipUsed = false;
+  buildSpeedChips();
+  $('#pipBtn').hidden = !(document.pictureInPictureEnabled && $('#video').requestPictureInPicture);
   buildServerChips();
   playAt(Math.min(sIdx, PL.servers.length - 1), eIdx, true);
 }
@@ -750,11 +758,72 @@ function buildEpChips() {
   if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
+function buildSpeedChips() {
+  $('#speedChips').innerHTML = CFG.speeds.map(r =>
+    `<button class="chip ${r === PL.rate ? 'on' : ''}" data-r="${r}">${r}×</button>`).join('');
+  $$('#speedChips .chip').forEach(b => b.onclick = () => {
+    PL.rate = +b.dataset.r;
+    $('#video').playbackRate = PL.rate;
+    $$('#speedChips .chip').forEach(c => c.classList.toggle('on', +c.dataset.r === PL.rate));
+  });
+}
+
+function buildQualChips(hls) {
+  const wrap = $('#qualChips');
+  const byHeight = new Map();
+  (hls.levels || []).forEach((l, i) => {
+    if (l.height > 0 && !byHeight.has(l.height)) byHeight.set(l.height, i);
+  });
+  if (!byHeight.size) { wrap.innerHTML = ''; return; }
+  const heights = [...byHeight.keys()].sort((a, b) => b - a);
+  wrap.innerHTML = '<button class="chip on" data-q="-1">Auto</button>' +
+    heights.map(h => `<button class="chip" data-q="${h}">${h}p</button>`).join('');
+  const sync = q => $$('#qualChips .chip').forEach(c => c.classList.toggle('on', +c.dataset.q === q));
+  $$('#qualChips .chip').forEach(b => b.onclick = () => {
+    const q = +b.dataset.q;
+    hls.currentLevel = q === -1 ? -1 : (byHeight.get(q) ?? -1);
+    sync(q);
+  });
+}
+
+function showNextUp() {
+  if ($('#player').hidden || PL.embedMode) return;
+  const s = PL.servers[PL.sIdx];
+  if (!s || PL.eIdx >= s.data.length - 1) return;
+  const next = s.data[PL.eIdx + 1];
+  if (!next || (!next.m3u8 && !next.embed)) return;
+  let left = CFG.nextCountdown;
+  $('#nextUpCount').textContent = left;
+  $('#nextUp').hidden = false;
+  PL.nextTimer = setInterval(() => {
+    left--;
+    if (left <= 0) { cancelNextUp(); playAt(PL.sIdx, PL.eIdx + 1); return; }
+    $('#nextUpCount').textContent = left;
+  }, 1000);
+}
+
+function cancelNextUp() {
+  if (PL.nextTimer) { clearInterval(PL.nextTimer); PL.nextTimer = null; }
+  $('#nextUp').hidden = true;
+}
+
+function toggleFullscreen() {
+  const stage = $('#stage');
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => { });
+  } else if (stage.requestFullscreen) {
+    stage.requestFullscreen().catch(() => { });
+  }
+}
+
 function stageReset() {
   const v = $('#video'), em = $('#embed');
   v.pause(); v.removeAttribute('src'); v.load(); v.hidden = false;
   em.hidden = true; em.removeAttribute('src');
   $('#pError').hidden = true;
+  cancelNextUp();
+  $('#skipIntro').hidden = true;
+  $('#qualChips').innerHTML = '';
   if (PL.hls) { PL.hls.destroy(); PL.hls = null; }
   if (PL.timer) { clearTimeout(PL.timer); PL.timer = null; }
 }
@@ -817,6 +886,7 @@ function startHls(url, sIdx, eIdx) {
     if (settled) return;
     settled = true;
     if (PL.timer) { clearTimeout(PL.timer); PL.timer = null; }
+    v.playbackRate = PL.rate;
     status('', false);
   };
 
@@ -839,7 +909,7 @@ function startHls(url, sIdx, eIdx) {
     PL.hls = hls;
     hls.loadSource(url);
     hls.attachMedia(v);
-    hls.on(Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => { }); });
+    hls.on(Hls.Events.MANIFEST_PARSED, () => { buildQualChips(hls); v.play().catch(() => { }); });
     hls.on(Hls.Events.ERROR, (_, d) => {
       if (!d.fatal) return;
       if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); return; } catch (e) { } }
@@ -863,6 +933,7 @@ function startEmbed(url) {
   v.pause(); v.hidden = true;
   em.hidden = false;
   em.src = url;
+  $('#toolRow').hidden = true;
   status('', false);
 }
 
@@ -899,6 +970,7 @@ function closePlayer() {
   if (PL.movie) HIST.save(PL.movie, PL.sIdx, PL.eIdx, v.currentTime, v.duration);
   $('#player').hidden = true;
   document.body.style.overflow = '';
+  $('#toolRow').hidden = true;
   stageReset();
   PL.movie = null;
   if (!$('#view-home').hidden) renderContinueRail();
@@ -919,7 +991,22 @@ function bindChrome() {
     saveNow();
   });
   v.addEventListener('pause', saveNow);
-  v.addEventListener('ended', saveNow);
+  v.addEventListener('ended', () => { saveNow(); showNextUp(); });
+
+  // Skip-intro button appears only during the opening minutes of long episodes
+  v.addEventListener('timeupdate', () => {
+    const skip = $('#skipIntro');
+    if (PL.skipUsed || PL.embedMode || !PL.movie || !isFinite(v.duration) || v.duration <= 300) {
+      skip.hidden = true;
+      return;
+    }
+    skip.hidden = !(v.currentTime > 5 && v.currentTime < CFG.skipIntroSec + 10);
+  });
+  $('#skipIntro').onclick = () => {
+    PL.skipUsed = true;
+    $('#skipIntro').hidden = true;
+    v.currentTime = Math.min(v.currentTime + CFG.skipIntroSec, Math.max(0, (v.duration || 0) - 1));
+  };
 
   const cc = $('#contClear');
   if (cc) cc.onclick = () => {
@@ -929,8 +1016,45 @@ function bindChrome() {
   $('#pClose').onclick = closePlayer;
   $('#player').addEventListener('click', e => { if (e.target.id === 'player') closePlayer(); });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !$('#player').hidden) closePlayer();
+    if (e.key === 'Escape') {
+      if (!$('#player').hidden) closePlayer();
+      return;
+    }
+    if ($('#player').hidden || PL.embedMode) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+    switch (e.key) {
+      case 'ArrowRight':
+        if (isFinite(v.duration)) v.currentTime = Math.min(v.currentTime + 5, v.duration - 1);
+        break;
+      case 'ArrowLeft':
+        v.currentTime = Math.max(0, v.currentTime - 5);
+        break;
+      case ' ':
+        e.preventDefault();
+        if (v.paused) v.play().catch(() => { }); else v.pause();
+        break;
+      case 'f': case 'F':
+        toggleFullscreen();
+        break;
+      case 'n': case 'N':
+        $('#pNext').click();
+        break;
+      case 'p': case 'P':
+        $('#pPrev').click();
+        break;
+    }
   });
+
+  $('#nextUpGo').onclick = () => { cancelNextUp(); playAt(PL.sIdx, PL.eIdx + 1); };
+  $('#nextUpCancel').onclick = cancelNextUp;
+
+  $('#pipBtn').onclick = async () => {
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else await $('#video').requestPictureInPicture();
+    } catch (e) { }
+  };
   $('#pPrev').onclick = () => { if (PL.eIdx > 0) playAt(PL.sIdx, PL.eIdx - 1); };
   $('#pNext').onclick = () => {
     const s = PL.servers[PL.sIdx];

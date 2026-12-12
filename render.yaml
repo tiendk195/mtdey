@@ -1,8 +1,9 @@
 # Render Blueprint — MTDEY
 # Pure static site (HTML/CSS/JS, no build, no backend): the viewer's browser
 # calls the movie APIs phimapi.com / phim.nguonc.com directly (both send CORS: *)
-# and loads posters from phimimg.com; m3u8 streams also play straight from the CDN.
-# → No route rewrites needed.
+# and loads posters from phimimg.com; m3u8 streams also play straight from the CDN
+# (phimapi / nguonc need no rewrites). RoPhim has no CORS headers on its API, so
+# /ro/* is rewritten to rophimz.id as a same-origin proxy.
 # To change movie sources, edit CFG.providers in web/app.js and push (Render redeploys).
 # .api-proxy is only consumed by the internal nginx deploy flow; Render ignores it.
 services:
@@ -10,6 +11,12 @@ services:
     name: mtdey
     runtime: static
     staticPublishPath: ./web
+    routes:
+      # Same-origin proxy for RoPhim (rophimz.id) so the browser can call its
+      # API (no CORS headers) and read movie pages: /ro/<path> -> rophimz.id/<path>
+      - type: rewrite
+        source: /ro/*
+        destination: https://rophimz.id/*
     headers:
       - path: /*
         name: Referrer-Policy

@@ -10,11 +10,6 @@ services:
     name: mtdey
     runtime: static
     staticPublishPath: ./web
-    routes:
-      # TEMP: probe whether Render's egress IP is allowed by the stream CDN
-      - type: rewrite
-        source: /t/*
-        destination: https://a.kvp1202.com/*
     headers:
       - path: /*
         name: Referrer-Policy

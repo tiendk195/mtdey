@@ -10,8 +10,10 @@ MTDEY is a lightweight, serverless movie streaming front end — theatrical rele
 | Catalog | Filter by type (theatrical / single / series / animation / TV shows), country, year; load-more pagination |
 | Search | Keyword search with pagination |
 | Detail | Poster, original title, year, quality, runtime, genres, countries, full synopsis, cast, directors, related movies |
-| Player | Server (Vietsub / dubbing) and episode pickers, previous / next episode, hls.js playback, automatic failover to a healthy server when one dies, embed-iframe fallback, retry / switch-server UI |
+| Player | Server (Vietsub / dubbing) and episode pickers, previous / next episode, hls.js playback, automatic failover to a healthy server when one dies, embed-iframe fallback, retry / switch-server UI, playback speed, HLS quality selector, Picture-in-Picture, keyboard shortcuts, skip intro, auto-next countdown |
 | Continue watching | Remembers movie / server / episode / playback position, shows a "Continue" rail on the home page and resumes at the exact second |
+| History page | Full watch history (`#/lich-su`) with progress bars, per-item delete and bulk clear |
+| Sharing metadata | Open Graph / Twitter cards plus JSON-LD `Movie` structured data on detail pages |
 
 ## How it works
 
@@ -39,13 +41,30 @@ Progress lives in `localStorage` under the key `mtdey_continue_v1` — it never 
 2. Sessions shorter than 5 seconds are discarded (accidental clicks are not recorded).
 3. A single film watched past 97% is considered finished and removed from history.
 4. A series episode watched past 97% advances the stored pointer to the next episode at second 0.
-5. At most 30 entries are kept; the most recent sits first.
+5. At most 60 entries are kept; the most recent sits first. The home rail shows the latest 12, the full list lives on `#/lich-su`.
 6. On resume, the player seeks to the stored second after `loadedmetadata` and shows "Resuming from 12:34". Positions within 8 seconds of the end are ignored.
 7. Embed-iframe playback (providers that disallow direct `m3u8`) cannot expose playback position, so progress is only tracked for HLS playback.
 
+### Player controls
+
+| Control | How |
+|---|---|
+| Play / pause | Space |
+| Seek ±5 s | Arrow right / left |
+| Next / previous episode | `n` / `p` (same as the footer buttons) |
+| Fullscreen | `f` |
+| Close player | Escape |
+| Speed | Chips in the "Tuỳ chọn" row (0.5×–2×), applied per episode |
+| Quality | Chips built from the HLS manifest (`Auto` or a fixed height); only shown for hls.js playback |
+| Picture-in-Picture | Button in the "Tuỳ chọn" row (hidden when the browser lacks support) |
+| Skip intro | Button over the video during the opening of long episodes (jumps 85 s) |
+| Auto-next | Countdown overlay after an episode ends (10 s); "Xem ngay" or "Huỷ" |
+
+Shortcuts are ignored while typing in a form field and during embed-iframe playback.
+
 ### Rendering & routing
 
-- Hash-based router (`#/`, `#/ds?...`, `#/tim-kiem?q=...`, `#/phim/<slug>`) — four views toggled in `index.html`, one `app.js` renders into them.
+- Hash-based router (`#/`, `#/ds?...`, `#/tim-kiem?q=...`, `#/phim/<slug>`, `#/lich-su`) — five views toggled in `index.html`, one `app.js` renders into them.
 - All interpolation goes through `esc()` (HTML entity escaping), so third-party API strings can never inject markup.
 - `hls.min.js` (hls.js **v1.5.17**, Apache-2.0) is vendored locally so playback has no CDN dependency of its own.
 
@@ -57,6 +76,7 @@ Progress lives in `localStorage` under the key `mtdey_continue_v1` — it never 
 │   ├── app.js            all logic: config, normalizers, API layer, history, views, player, router
 │   ├── style.css         cinematic dark / amber theme, responsive
 │   ├── hls.min.js        hls.js v1.5.17 (vendored)
+│   ├── og-image.png      1200×630 social sharing card
 │   ├── favicon.svg
 │   └── .api-proxy        provider list for internal reverse-proxy deploys (ignored by static hosting)
 ├── deploy.sh             one-shot nginx + Let's Encrypt installer for Ubuntu VPS
@@ -105,6 +125,9 @@ Any static file server works; there is no build or dependency install step.
 | `CFG.perPage` | `web/app.js` | Grid page size for load-more |
 | `CFG.heroCount`, `CFG.heroRotate` | `web/app.js` | Hero size and rotation interval (ms) |
 | `CFG.playTimeout` | `web/app.js` | Seconds-to-first-frame budget before a source is declared dead (ms) |
+| `CFG.speeds` | `web/app.js` | Playback-speed chips |
+| `CFG.skipIntroSec` | `web/app.js` | Seconds jumped by the skip-intro button |
+| `CFG.nextCountdown` | `web/app.js` | Auto-next countdown length (s) |
 | `CDN` | `web/app.js` | Base URL for relative poster paths |
 | `HIST.KEY`, `HIST.MAX` | `web/app.js` | localStorage key and history cap |
 | Save interval | `web/app.js` | Search for `now - (PL.lastSave || 0) < 5000` to change the 5 s cadence |

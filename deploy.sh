@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# MTDEY — deploy tĩnh bằng nginx + Let's Encrypt
-# Dùng:  sudo bash deploy.sh mtdey.domain-cua-may.com [/duong/dan/web]
+# MTDEY — static deploy with nginx + Let's Encrypt
+# Usage:  sudo bash deploy.sh mtdey.your-domain.com [/path/to/web]
 set -euo pipefail
 
 DOMAIN="${1:-}"
@@ -8,25 +8,25 @@ SRC="${2:-$(cd "$(dirname "$0")" && pwd)/web}"
 ROOT="/var/www/mtdey"
 
 if [ -z "$DOMAIN" ]; then
-  echo "Thiếu domain. Ví dụ: sudo bash deploy.sh mtdey.abc.com"
+  echo "Missing domain. Example: sudo bash deploy.sh mtdey.abc.com"
   exit 1
 fi
 if [ ! -f "$SRC/index.html" ]; then
-  echo "Không thấy $SRC/index.html — kiểm tra lại đường dẫn thư mục web."
+  echo "$SRC/index.html not found — check the web directory path."
   exit 1
 fi
 
-echo "==> Cài nginx / certbot (nếu chưa có)"
+echo "==> Installing nginx / certbot (if missing)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq nginx certbot python3-certbot-nginx rsync >/dev/null
 
-echo "==> Copy file vào $ROOT"
+echo "==> Copying files to $ROOT"
 mkdir -p "$ROOT"
 rsync -a --delete "$SRC"/ "$ROOT"/
 chown -R www-data:www-data "$ROOT"
 
-echo "==> Tạo cấu hình nginx cho $DOMAIN"
+echo "==> Writing nginx configuration for $DOMAIN"
 cat > /etc/nginx/sites-available/mtdey <<NGINX
 server {
     listen 80;
@@ -49,17 +49,17 @@ NGINX
 
 ln -sf /etc/nginx/sites-available/mtdey /etc/nginx/sites-enabled/mtdey
 
-echo "==> Kiểm tra cấu hình nginx"
+echo "==> Validating nginx configuration"
 nginx -t
 
-echo "==> Reload nginx"
+echo "==> Reloading nginx"
 systemctl reload nginx
 
-echo "==> Xin SSL cho $DOMAIN"
+echo "==> Requesting SSL certificate for $DOMAIN"
 if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect; then
   echo
-  echo "XONG: https://$DOMAIN"
+  echo "DONE: https://$DOMAIN"
 else
   echo
-  echo "Chưa xin được SSL (kiểm tra DNS đã trỏ về IP máy này chưa). Trang vẫn chạy tạm ở http://$DOMAIN"
+  echo "SSL certificate not issued (check that DNS points to this machine). The site is temporarily served at http://$DOMAIN"
 fi

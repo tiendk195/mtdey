@@ -1,13 +1,13 @@
 'use strict';
 
-/* ================= CẤU HÌNH ================= */
+/* ================= CONFIGURATION ================= */
 const CFG = {
   perPage: 24,
   heroCount: 5,
   heroRotate: 8000,
   providers: [
-    { id: 'kk', base: 'https://phimapi.com' },        // nguồn chính
-    { id: 'ng', base: 'https://phim.nguonc.com' }     // nguồn dự phòng
+    { id: 'kk', base: 'https://phimapi.com' },        // primary provider
+    { id: 'ng', base: 'https://phim.nguonc.com' }     // fallback provider
   ],
   playTimeout: 12000
 };
@@ -15,7 +15,7 @@ const CFG = {
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 
-/* ================= TIỆN ÍCH ================= */
+/* ================= UTILITIES ================= */
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stripHtml = (s) => String(s || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
 const qs = (o) => Object.keys(o).filter(k => o[k] !== '' && o[k] != null).map(k => k + '=' + encodeURIComponent(o[k])).join('&');
@@ -42,7 +42,7 @@ async function jget(url, opt) {
   } finally { clearTimeout(t); }
 }
 
-/* ================= CHUẨN HOÁ DỮ LIỆU ================= */
+/* ================= DATA NORMALIZATION ================= */
 function normKK(it) {
   return {
     slug: it.slug,
@@ -126,14 +126,14 @@ function normDetailNG(j) {
   };
 }
 
-/* ================= TẦNG API (tự chuyển nguồn) ================= */
+/* ================= API LAYER (automatic provider failover) ================= */
 const API = {
   lastProvider: 0,
 
   async list({ type = 'phim-chieu-rap', page = 1, country = '', category = '', year = '' } = {}) {
-    // thử nguồn chính trước
+    // try the primary provider first
     let lastErr = null;
-    for (let i = 0; i < 1; i++) {           // nguồn chính
+    for (let i = 0; i < 1; i++) {           // primary provider
       try {
         const b = CFG.providers[i].base;
         const url = `${b}/v1/api/danh-sach/${type}?${qs({ page, country, category, year, sort_field: 'modified.time', sort_type: 'desc' })}`;
@@ -178,13 +178,13 @@ const API = {
     return normDetailNG(j);
   },
 
-  async taxa(kind) { // 'the-loai' | 'quoc-gia'
+  async taxa(kind) { // kind: 'the-loai' (genres) | 'quoc-gia' (countries)
     const j = await jget(`${CFG.providers[0].base}/v1/api/${kind}`);
     return ((j.data && j.data.items) || []).map(x => ({ name: x.name, slug: x.slug }));
   }
 };
 
-/* ================= LỊCH SỬ XEM (Xem tiếp) ================= */
+/* ================= WATCH HISTORY (Continue watching) ================= */
 const HIST = {
   KEY: 'mtdey_continue_v1',
   MAX: 30,
@@ -212,11 +212,11 @@ const HIST = {
     const isMovie = TOTAL_EPS(m) <= 1;
     const nearEnd = duration > 60 && time / duration > 0.97;
 
-    // phim lẻ xem gần hết -> xong, bỏ khỏi lịch sử
+    // single film watched near the end -> considered finished, drop from history
     if (isMovie && nearEnd) { this.remove(m.slug); return; }
 
     let outS = sIdx || 0, outE = eIdx || 0, outTime = Math.round(time);
-    // phim bộ: hết tập -> ghi sang tập kế
+    // series: episode finished -> advance the stored pointer to the next episode
     if (!isMovie && nearEnd && server && eIdx < server.data.length - 1) {
       outE = eIdx + 1; outTime = 0;
     }
@@ -266,7 +266,7 @@ function epLabel(name, i) {
 function histEps(h) {
   if (!h) return '';
   const raw = String(h.epName || '').trim();
-  // phim lẻ / tập duy nhất -> không cần ghi "Tập 1"
+  // single film / only episode -> no "Episode 1" label needed
   if ((h.epTotal || 0) <= 1 && (!raw || /^(full|1|tập 1|tap 1)$/i.test(raw))) return '';
   return epLabel(h.epName, h.eIdx || 0);
 }
@@ -316,7 +316,7 @@ function renderContinueRail() {
   });
 }
 
-/* ================= THẺ PHIM ================= */
+/* ================= MOVIE CARDS ================= */
 function langBadge(it) {
   const l = (it.lang || '').toLowerCase();
   if (l.includes('vietsub')) return `<span class="badge sub">Vietsub</span>`;
@@ -356,7 +356,7 @@ function railHTML(title, items, moreHref) {
   </section>`;
 }
 
-/* ================= TRANG CHỦ ================= */
+/* ================= HOME ================= */
 const HOME_RAILS = [
   { title: 'Phim chiếu rạp mới', q: { type: 'phim-chieu-rap' }, href: '#/ds?type=phim-chieu-rap' },
   { title: 'Phim lẻ mới cập nhật', q: { type: 'phim-le' }, href: '#/ds?type=phim-le' },
@@ -455,7 +455,7 @@ function renderChips() {
   $$('#countryChips .chip').forEach(b => b.onclick = () => setHash('#/ds?type=phim-le&country=' + b.dataset.country));
 }
 
-/* ================= DANH SÁCH / LỌC ================= */
+/* ================= CATALOG / FILTERS ================= */
 const catState = { type: 'phim-chieu-rap', country: '', category: '', catname: '', year: '', page: 1, totalPages: 1, loading: false, first: true };
 
 async function renderCatalog(params) {
@@ -517,7 +517,7 @@ async function loadCatalogPage() {
   }
 }
 
-/* ================= TÌM KIẾM ================= */
+/* ================= SEARCH ================= */
 const searchState = { q: '', page: 1, total: 1 };
 
 async function renderSearch(params) {
@@ -546,7 +546,7 @@ async function fetchSearch(reset) {
   }
 }
 
-/* ================= CHI TIẾT ================= */
+/* ================= DETAIL ================= */
 async function renderDetail(slug) {
   const box = $('#detailBody');
   box.innerHTML = `<div class="detail-hero"><div class="detail-in"><div class="detail-poster" style="animation:sh 1.4s infinite;background:linear-gradient(100deg,#101016 30%,#191922 50%,#101016 70%);background-size:200% 100%"></div><div class="detail-main"><h1>Đang tải…</h1></div></div></div>`;
@@ -633,7 +633,7 @@ async function renderDetail(slug) {
     </aside>
   </div>`;
 
-  // mô tả dài
+  // long description toggle
   const dt = $('#descText'), dm = $('#descMore');
   if (dt && dm) {
     requestAnimationFrame(() => {
@@ -647,7 +647,7 @@ async function renderDetail(slug) {
     });
   }
 
-  // tập phim
+  // episodes
   if (hasEps) {
     const paintEps = (si) => {
       const s = servers[si];
@@ -665,7 +665,7 @@ async function renderDetail(slug) {
     if (ws) ws.onclick = () => openPlayer(m, 0, 0, 0);
   }
 
-  // phim liên quan
+  // related movies
   const relCat = m.cats[0]?.slug;
   if (relCat) {
     try {
@@ -674,13 +674,13 @@ async function renderDetail(slug) {
       if (items.length) {
         $('#relatedBox').innerHTML = `<h2>Phim cùng thể loại</h2><div class="grid" style="padding:0">${items.map(cardHTML).join('')}</div>`;
       }
-    } catch (e) { /* bỏ qua */ }
+    } catch (e) { /* ignore */ }
   }
 
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
-/* ================= TRÌNH PHÁT ================= */
+/* ================= PLAYER ================= */
 const PL = {
   movie: null, servers: [], sIdx: 0, eIdx: 0, resume: 0,
   dead: new Set(), hls: null, timer: null, embedMode: false
@@ -836,14 +836,14 @@ function startEmbed(url) {
 function fail(msg, sIdx, eIdx, failedUrl) {
   const server = PL.servers[sIdx];
   const ep = server && server.data[eIdx];
-  // thử nguồn khác cùng phim
+  // try another server for the same movie
   const nextServer = PL.servers.findIndex((s, i) => i !== sIdx && s.data[eIdx] && (s.data[eIdx].m3u8 || s.data[eIdx].embed) && !PL.dead.has('s' + i));
   if (nextServer > -1) {
     status('Đang chuyển nguồn khác…');
     setTimeout(() => playAt(nextServer, Math.min(eIdx, PL.servers[nextServer].data.length - 1)), 350);
     return;
   }
-  // fallback iframe của chính tập này
+  // fall back to this episode's embed iframe
   if (ep && ep.embed && !PL.embedMode) {
     startEmbed(ep.embed);
     return;
@@ -871,7 +871,7 @@ function closePlayer() {
   if (!$('#view-home').hidden) renderContinueRail();
 }
 
-/* ================= ĐIỀU KHIỂN CHUNG ================= */
+/* ================= GLOBAL BINDINGS ================= */
 function bindChrome() {
   const v = $('#video');
   const saveNow = () => {
@@ -929,7 +929,7 @@ async function route() {
   const params = new URLSearchParams(query || '');
   const seg = path.split('/').filter(Boolean);
 
-  // ẩn hết
+  // hide all views
   ['home', 'catalog', 'search', 'detail'].forEach(v => $('#view-' + v).hidden = true);
   $('#mainnav').classList.remove('open');
 
@@ -959,16 +959,16 @@ async function route() {
   if (!$('#rails').children.length) await renderHome();
 }
 
-/* ================= KHỞI ĐỘNG ================= */
+/* ================= BOOTSTRAP ================= */
 (async function init() {
   bindChrome();
   window.addEventListener('hashchange', () => route());
   await route();
 
-  // footer
+  // footer taxonomy links
   try {
     const [cats, countries] = await Promise.all([API.taxa('the-loai'), API.taxa('quoc-gia')]);
     $('#footCats').innerHTML = cats.slice(0, 14).map(c => `<a href="#/ds?type=phim-le&category=${encodeURIComponent(c.slug)}&catname=${encodeURIComponent(c.name)}">${esc(c.name)}</a>`).join('');
     $('#footCountries').innerHTML = countries.slice(0, 14).map(c => `<a href="#/ds?type=phim-le&country=${encodeURIComponent(c.slug)}">${esc(c.name)}</a>`).join('');
-  } catch (e) { /* im lặng */ }
+  } catch (e) { /* silent */ }
 })();

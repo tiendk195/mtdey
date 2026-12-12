@@ -1,10 +1,10 @@
 # Render Blueprint — MTDEY
-# Site tĩnh thuần (HTML/CSS/JS, không build, không backend): trình duyệt của khách
-# gọi thẳng nguồn phim phimapi.com / phim.nguonc.com (cả hai mở CORS: *)
-# và ảnh phimimg.com; video m3u8 cũng phát thẳng từ CDN phía khách.
-# → Không cần route rewrite nào (khác RedNight).
-# Đổi nguồn phim = sửa CFG.providers trong web/app.js rồi push (Render tự deploy lại).
-# .api-proxy chỉ dùng cho deploy nginx nội bộ, Render bỏ qua.
+# Pure static site (HTML/CSS/JS, no build, no backend): the viewer's browser
+# calls the movie APIs phimapi.com / phim.nguonc.com directly (both send CORS: *)
+# and loads posters from phimimg.com; m3u8 streams also play straight from the CDN.
+# → No route rewrites needed.
+# To change movie sources, edit CFG.providers in web/app.js and push (Render redeploys).
+# .api-proxy is only consumed by the internal nginx deploy flow; Render ignores it.
 services:
   - type: web
     name: mtdey

@@ -8,7 +8,7 @@
   --line-strong:rgba(255,255,255,.16);
   --text:#f2efe9;
   --muted:#9a978f;
-  --muted-2:#6f6d68;
+  --muted-2:#8a877f;
   --gold:#f0b429;
   --gold-soft:rgba(240,180,41,.14);
   --gold-line:rgba(240,180,41,.38);
@@ -148,7 +148,7 @@ button{font-family:inherit}
 .badge{
   display:inline-flex; align-items:center; gap:5px;
   font-size:11.5px; font-weight:700; letter-spacing:.02em;
-  padding:4px 8px; border-radius:6px; background:rgba(255,255,255,.07);
+  padding:4px 8px; border-radius:6px; background:rgba(8,8,11,.55);
   border:1px solid var(--line); color:#e8e5df; white-space:nowrap;
 }
 .badge.gold{color:#171610; background:var(--gold); border-color:var(--gold)}
@@ -526,3 +526,24 @@ html:not([data-theme="light"]) .i-sun{display:none}
 .ro-search input{flex:1; min-width:0; background:var(--panel); border:1px solid var(--line-strong); color:var(--text); border-radius:10px; padding:9px 12px; font-size:14px; font-family:inherit}
 .ro-search input:focus{outline:none; border-color:var(--gold-line)}
 [data-theme="light"] .ep.on{background:#8a5c05; color:#fff; border-color:#8a5c05}
+/* Light-theme readability fixes (audit 2026-12-19): solid badges/active states on #8a5c05, hero/menu/kv surfaces */
+[data-theme="light"] .badge{background:#fff; color:#2a2620; border-color:rgba(28,24,16,.28); box-shadow:0 1px 4px rgba(20,16,8,.18)}
+[data-theme="light"] .badge.gold{background:#8a5c05; color:#fff; border-color:#8a5c05}
+[data-theme="light"] .badge.sub{background:#0d7a90; color:#fff; border-color:#0d7a90}
+[data-theme="light"] .badge.line-gold{background:#fff; color:#7a5200; border-color:#946208}
+[data-theme="light"] .mainnav a.active{background:#8a5c05; color:#fff}
+[data-theme="light"] .search-go{background:#8a5c05; color:#fff}
+[data-theme="light"] .chips .chip.on{background:#8a5c05; color:#fff; border-color:#8a5c05}
+[data-theme="light"] .card-play span{background:#8a5c05; color:#fff}
+[data-theme="light"] .hero-desc{color:#3d382e}
+[data-theme="light"] .hero-dots button{background:rgba(28,24,16,.25)}
+[data-theme="light"] .hero-dots button.on{background:#8a5c05}
+[data-theme="light"] .hero-skeleton{background:linear-gradient(100deg,#e3ded1 30%,#efeadf 50%,#e3ded1 70%)}
+[data-theme="light"] .mainnav.open{background:rgba(255,255,255,.98)}
+[data-theme="light"] .kv{border-bottom-color:var(--line)}
+[data-theme="light"] .hist-del{color:#fff}
+[data-theme="light"] .card-poster{background:linear-gradient(150deg,#e9e3d5,#dcd5c3); box-shadow:0 10px 26px -14px rgba(40,32,12,.35)}
+[data-theme="light"] .detail-poster{background:#e7e1d3}
+/* Touch targets: footer links and detail server chips were ~20-22px tall */
+.fchips a{padding:6px 9px}
+.server-tabs .chip{min-height:28px}

@@ -41,7 +41,7 @@ providers: [
 
 ### RoPhim (relay-friendly source)
 
-RoPhim (`rophimz.id`) is an optional extra source reachable through networks where the main stream CDNs are blocked (for example iCloud Private Relay). It has no CORS headers, so `render.yaml` rewrites `/ro/*` to `https://rophimz.id/*` and the app talks to its own origin:
+RoPhim (`rophimz.vc`) is an optional extra source reachable through networks where the main stream CDNs are blocked (for example iCloud Private Relay). It has no CORS headers, so `render.yaml` rewrites `/ro/*` to `https://rophimz.vc/*` and the app talks to its own origin:
 
 - `#/rophim` lists hot movies (`/ro/baseapi/api/v1/movies/hot`).
 - Detail pages use prefixed slugs (`#/phim/ro:<slug>`): the movie object is read from the Next.js RSC payload of `/ro/phim/<slug>`, episodes come from `/ro/baseapi/api/v1/episodes/by-idMovie/<id>`.

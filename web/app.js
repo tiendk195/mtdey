@@ -25,7 +25,7 @@ const stripHtml = (s) => String(s || '').replace(/<br\s*\/?>/gi, '\n').replace(/
 const qs = (o) => Object.keys(o).filter(k => o[k] !== '' && o[k] != null).map(k => k + '=' + encodeURIComponent(o[k])).join('&');
 const initial = (n) => (String(n || '?').trim()[0] || '?').toUpperCase();
 const CDN = 'https://phimimg.com';
-const RO_BASE = '/ro'; // same-origin proxy to rophimz.id (render.yaml rewrite)
+const RO_BASE = '/ro'; // same-origin proxy to rophimz.vc (render.yaml rewrite)
 const RO_EMBED = 'https://api.clubc.org/embed/';
 const img = (u) => {
   if (!u) return '';

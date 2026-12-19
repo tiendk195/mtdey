@@ -198,7 +198,7 @@ function normDetailRO(movie, eps) {
     type: movie.type === 'series' ? 'series' : 'single',
     episodes: groups.map(g => ({
       name: g.name,
-      data: g.data.map(e => ({ name: e.name || '', embed: RO_EMBED + e.id }))
+      data: g.data.map(e => ({ name: e.name || '', embed: RO_EMBED + e.id, clubcId: e.id }))
     }))
   };
 }
@@ -1506,6 +1506,21 @@ function playAt(sIdx, eIdx, keepResume) {
 
   if (ep.m3u8 && !PL.dead.has('s' + sIdx)) {
     startHls(ep.m3u8, sIdx, eIdx);
+  } else if (ep.clubcId && !ep.m3u8) {
+    // RoPhim episodes: resolve the stream URL through the proxy and play it
+    // natively; the clubc embed player fails when embedded outside RoPhim.
+    jget(RO_PROXY + '/clubc/' + ep.clubcId).then(r => {
+      if ($('#player').hidden || PL.embedMode || PL.sIdx !== sIdx || PL.eIdx !== eIdx || !r || !r.m3u8) {
+        throw new Error('stale');
+      }
+      ep.m3u8 = r.m3u8;
+      updateDlBtn(ep);
+      startHls(ep.m3u8, sIdx, eIdx);
+    }).catch(() => {
+      if ($('#player').hidden || PL.embedMode || PL.sIdx !== sIdx || PL.eIdx !== eIdx) return;
+      if (ep.embed) startEmbed(ep.embed);
+      else fail('Nguồn này không có đường dẫn phát.', sIdx, eIdx);
+    });
   } else if (ep.embed) {
     startEmbed(ep.embed);
   } else {

@@ -879,6 +879,22 @@ async function renderCatalog(params) {
   catState.catname = params.get('catname') || '';
   catState.page = 1; catState.first = true;
 
+  // Coming Back/Forward to a catalog we already rendered: restore the loaded
+  // pages instantly instead of refetching from page 1.
+  const snap = navKind !== 'fresh' ? getSnap(curHash, 'catalog') : null;
+  if (snap) {
+    catState.page = snap.page; catState.totalPages = snap.totalPages;
+    catState.first = false; catState.loading = false; catState.reqId++;
+    $('#catTitle').textContent = snap.title;
+    $('#catSub').innerHTML = snap.sub;
+    $('#catGrid').innerHTML = snap.grid;
+    $('#catEmpty').hidden = snap.emptyHidden;
+    $('#loadMore').hidden = snap.loadHidden;
+    $('#loadMore').textContent = 'Tải thêm';
+    renderFilters();
+    return;
+  }
+
   const typeName = (TYPE_CHIPS.find(t => t[0] === catState.type) || [, 'Phim'])[1];
   const cName = (COUNTRY_CHIPS.find(c => c[0] === catState.country) || [, ''])[1];
   const gName = params.get('catname') || '';
@@ -948,6 +964,15 @@ async function renderSearch(params) {
   $('#sGrid').innerHTML = '';
   $('#sMore').hidden = true;
   if (!q) { $('#sSub').textContent = ''; $('#sGrid').innerHTML = ''; $('#sMore').hidden = true; return; }
+  const snapS = navKind !== 'fresh' ? getSnap(curHash, 'search') : null;
+  if (snapS) {
+    searchState.page = snapS.page; searchState.reqId++; searchState.loading = false;
+    $('#sTitle').textContent = snapS.title;
+    $('#sSub').innerHTML = snapS.sub;
+    $('#sGrid').innerHTML = snapS.grid;
+    $('#sMore').hidden = snapS.moreHidden;
+    return;
+  }
   fetchSearch(true, true);
 }
 
@@ -1225,6 +1250,14 @@ function renderRoPhim() {
     btn.onclick = () => { const q = input.value.trim(); q ? renderRoPhimSearch(q) : renderRoPhim(); };
     input.onkeydown = (e) => { if (e.key === 'Enter') btn.click(); };
   }
+  const snapR = navKind !== 'fresh' ? getSnap(curHash, 'rophim') : null;
+  if (snapR) {
+    $('#roSub').textContent = snapR.sub;
+    wrap.innerHTML = snapR.html;
+    const back = $('#roBack');
+    if (back) back.onclick = (e) => { e.preventDefault(); if (input) input.value = ''; renderRoPhim(); };
+    return;
+  }
   wrap.innerHTML = '<p class="muted">Đang tải RoPhim…</p>';
   RO.home().then(sections => {
     if (seq !== navSeq) return; // user navigated away while loading
@@ -1275,15 +1308,30 @@ const PL = {
   movie: null, servers: [], sIdx: 0, eIdx: 0, resume: 0,
   dead: new Set(), hls: null, timer: null, embedMode: false,
   rate: 1, nextTimer: null, skipUsed: false,
-  onCanplay: null
+  onCanplay: null,
+  session: null, historyPushed: false, closing: false, closeTimer: null
 };
 
-function openPlayer(movie, sIdx, eIdx, resumeAt) {
+function openPlayer(movie, sIdx, eIdx, resumeAt, opts) {
   PL.movie = movie;
   PL.servers = movie.episodes || [];
   PL.dead = new Set();
   PL.resume = Math.max(0, Number(resumeAt) || 0);
   if (!PL.servers.length) return;
+  // Remember where the detail page was scrolled to and push a player history
+  // entry (same URL) so the browser/Android Back button closes the player
+  // and lands back on this movie page instead of leaving it.
+  saveScrollFor(curHash);
+  PL.session = { movie, sIdx: Math.min(Math.max(0, sIdx || 0), PL.servers.length - 1), eIdx: eIdx || 0, time: PL.resume };
+  PL.closing = false;
+  if (opts && opts.fromHistory) {
+    PL.historyPushed = true;
+  } else {
+    try {
+      history.pushState({ mtdey: 'player', slug: movie.slug }, '', location.href);
+      PL.historyPushed = true;
+    } catch (e) { PL.historyPushed = false; }
+  }
   $('#player').hidden = false;
   document.body.style.overflow = 'hidden';
   $('#pTitle').textContent = movie.name;
@@ -1399,6 +1447,7 @@ function playAt(sIdx, eIdx, keepResume) {
   const server = PL.servers[sIdx];
   const ep = server && server.data[eIdx];
   if (!ep) return;
+  PL.session = { movie: PL.movie, sIdx, eIdx, time: keepResume ? PL.resume : 0 };
 
   stageReset();
   buildServerChips();
@@ -1568,15 +1617,110 @@ function fail(msg, sIdx, eIdx, failedUrl) {
   };
 }
 
-function closePlayer() {
+// After watching, refresh the (still open) detail page in place: watch button
+// label/resume target, resume note and the highlighted episode. No refetch and
+// no scrolling of the main page.
+function refreshDetailAfterWatch() {
+  const sess = PL.session;
+  if (!sess || !sess.movie || $('#view-detail').hidden) return;
+  const slug = sess.movie.slug;
+  const seg = ((location.hash || '').slice(2).split('?')[0]).split('/').filter(Boolean);
+  if (seg[0] !== 'phim' || decodeURIComponent(seg[1] || '') !== slug) return;
+  const m = sess.movie;
+  const servers = m.episodes || [];
+  if (!servers.length) return;
+  const hs = HIST.get(slug);
+  let si = Math.min(Math.max(0, hs ? (hs.sIdx || 0) : (sess.sIdx || 0)), servers.length - 1);
+  let ei = Math.min(Math.max(0, hs ? (hs.eIdx || 0) : (sess.eIdx || 0)), Math.max(0, (servers[si].data || []).length - 1));
+
+  const wb = $('#watchBtn');
+  if (wb) {
+    wb.textContent = '▶ ' + (hs ? ('Xem tiếp' + (histEps(hs) ? ' ' + histEps(hs) : '')) : 'Xem phim');
+    wb.onclick = () => openPlayer(m, hs ? si : 0, hs ? ei : 0, hs ? (hs.time || 0) : 0);
+  }
+  const wsOld = $('#watchStart');
+  if (hs && !wsOld && wb) {
+    const ws = document.createElement('button');
+    ws.className = 'btn ghost';
+    ws.id = 'watchStart';
+    ws.textContent = '↺ Xem từ đầu';
+    ws.onclick = () => openPlayer(m, 0, 0, 0);
+    wb.after(ws);
+  } else if (!hs && wsOld) {
+    wsOld.remove();
+  }
+
+  const da = document.querySelector('.dactions');
+  let note = document.querySelector('.resume-note');
+  if (hs && da) {
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'resume-note';
+      da.after(note);
+    }
+    note.innerHTML = `Bạn đang xem dở ${histEps(hs) ? `<b>${esc(histEps(hs))}</b> ` : ''}· ${esc(fmtClock(hs.time))}${histLeft(hs) ? ' · ' + esc(histLeft(hs)) : ''}`;
+  } else if (!hs && note) {
+    note.remove();
+  }
+
+  $$('#dServerTabs .chip').forEach(c => c.classList.toggle('on', +c.dataset.s === si));
+  const box = $('#dEps'), s = servers[si];
+  if (box && s) {
+    box.innerHTML = s.data.map((e, i) => `<button class="ep${hs && i === ei ? ' on' : ''}" data-s="${si}" data-e="${i}">${esc(e.name || ('Tập ' + (i + 1)))}${e.m3u8 && typeof OFFLINE !== 'undefined' && OFFLINE.has(e.m3u8) ? ' ⤓' : ''}</button>`).join('');
+    $$('#dEps .ep').forEach(b => b.onclick = () => openPlayer(m, +b.dataset.s, +b.dataset.e));
+  }
+}
+
+function teardownPlayer() {
+  if (PL.closeTimer) { clearTimeout(PL.closeTimer); PL.closeTimer = null; }
+  PL.closing = false;
+  PL.historyPushed = false;
   const v = $('#video');
-  if (PL.movie) HIST.save(PL.movie, PL.sIdx, PL.eIdx, v.currentTime, v.duration);
+  if (PL.movie) {
+    PL.session = { movie: PL.movie, sIdx: PL.sIdx, eIdx: PL.eIdx, time: v.currentTime || 0 };
+    HIST.save(PL.movie, PL.sIdx, PL.eIdx, v.currentTime, v.duration);
+  }
   $('#player').hidden = true;
   document.body.style.overflow = '';
   $('#toolRow').hidden = true;
+  // Full teardown: pause, drop src, destroy hls.js. A reopened player always
+  // loads fresh, so seeking keeps working (never reuse a dead stage).
   stageReset();
   PL.movie = null;
+  refreshDetailAfterWatch();
   if (!$('#view-home').hidden) renderContinueRail();
+  const y = scrollMem.get(curHash);
+  if (y != null && Math.abs(window.scrollY - y) > 2) {
+    restoringScroll = true;
+    window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+    setTimeout(() => { restoringScroll = false; }, 60);
+  }
+}
+
+// Close via the UI buttons: go back through history when we pushed the player
+// entry, so Back/Forward stay consistent; teardown then happens in popstate.
+function requestClosePlayer() {
+  if ($('#player').hidden || PL.closing) return;
+  PL.closing = true;
+  if (PL.historyPushed) {
+    PL.closeTimer = setTimeout(() => { if (!$('#player').hidden && PL.closing) teardownPlayer(); }, 600);
+    try { history.back(); } catch (e) { teardownPlayer(); }
+  } else {
+    teardownPlayer();
+  }
+}
+
+// Browser/Android Back while the player is open closes it (back to the movie
+// page); Forward reopens it at the saved episode/position.
+function bindPlayerHistory() {
+  window.addEventListener('popstate', (e) => {
+    const isEntry = !!(e.state && e.state.mtdey === 'player');
+    const open = !$('#player').hidden;
+    if (open && !isEntry) { teardownPlayer(); return; }
+    if (!open && isEntry && PL.session && PL.session.movie) {
+      openPlayer(PL.session.movie, PL.session.sIdx || 0, PL.session.eIdx || 0, PL.session.time || 0, { fromHistory: true });
+    }
+  });
 }
 
 /* ================= GLOBAL BINDINGS ================= */
@@ -1616,11 +1760,11 @@ function bindChrome() {
     if (confirm('Xoá toàn bộ lịch sử xem trên máy này?')) { HIST.clear(); renderContinueRail(); }
   };
 
-  $('#pClose').onclick = closePlayer;
-  $('#player').addEventListener('click', e => { if (e.target.id === 'player') closePlayer(); });
+  $('#pClose').onclick = requestClosePlayer;
+  $('#player').addEventListener('click', e => { if (e.target.id === 'player') requestClosePlayer(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
-      if (!$('#player').hidden) closePlayer();
+      if (!$('#player').hidden) requestClosePlayer();
       return;
     }
     if ($('#player').hidden || PL.embedMode) return;
@@ -1680,6 +1824,97 @@ function bindChrome() {
 
 function markNav(name) {
   $$('.mainnav a').forEach(a => a.classList.toggle('active', a.dataset.nav === name));
+}
+
+/* ================= NAVIGATION MEMORY (Back / Forward) ================= */
+// Scroll positions and list snapshots per hash, so Back/Forward land where the
+// user left off instead of reloading the top of the page. The player gets its
+// own history entry (see openPlayer), so Back first closes the player and
+// stays on the movie page; only a second Back leaves the page.
+const scrollMem = new Map();
+const snapMem = new Map();
+let navStack = [location.hash || '#/'];
+let navIndex = 0;
+let curHash = navStack[0];
+let navKind = 'fresh'; // 'fresh' | 'back' | 'forward' for the route() in flight
+let pendingRestoreY = null;
+let restoringScroll = false;
+
+function saveScrollFor(hash) {
+  try {
+    scrollMem.set(hash, window.scrollY || 0);
+    while (scrollMem.size > 30) scrollMem.delete(scrollMem.keys().next().value);
+  } catch (e) { }
+}
+
+function setSnap(hash, snap) {
+  if (snapMem.has(hash)) snapMem.delete(hash);
+  snapMem.set(hash, snap);
+  while (snapMem.size > 8) snapMem.delete(snapMem.keys().next().value);
+}
+
+function getSnap(hash, kind) {
+  const s = snapMem.get(hash);
+  return s && s.kind === kind ? s : null;
+}
+
+// Capture the rendered list for a hash we are leaving, so coming Back to it
+// can restore the exact page (loaded pages included) without refetching.
+function saveSnapshotFor(hash) {
+  const path = String(hash).split('?')[0];
+  if (path === '#/ds') {
+    const grid = $('#catGrid');
+    if (grid && grid.children.length) {
+      setSnap(hash, {
+        kind: 'catalog', grid: grid.innerHTML,
+        title: $('#catTitle').textContent, sub: $('#catSub').innerHTML,
+        page: catState.page, totalPages: catState.totalPages,
+        loadHidden: $('#loadMore').hidden, emptyHidden: $('#catEmpty').hidden
+      });
+    }
+  } else if (path === '#/tim-kiem') {
+    const grid = $('#sGrid');
+    if (grid && grid.children.length) {
+      setSnap(hash, {
+        kind: 'search', grid: grid.innerHTML,
+        title: $('#sTitle').textContent, sub: $('#sSub').innerHTML,
+        page: searchState.page, total: searchState.total,
+        moreHidden: $('#sMore').hidden
+      });
+    }
+  } else if (path === '#/rophim') {
+    const wrap = $('#roSections');
+    if (wrap && wrap.children.length && !wrap.innerHTML.includes('Đang tải')) {
+      setSnap(hash, { kind: 'rophim', html: wrap.innerHTML, sub: $('#roSub').textContent, hasBack: !!$('#roBack') });
+    }
+  }
+}
+
+function applyPendingScroll() {
+  if (pendingRestoreY == null) return;
+  const y = pendingRestoreY;
+  pendingRestoreY = null;
+  restoringScroll = true;
+  window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+  requestAnimationFrame(() => {
+    window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+    setTimeout(() => { restoringScroll = false; saveScrollFor(curHash); }, 60);
+  });
+}
+
+async function onHashNav() {
+  const newHash = location.hash || '#/';
+  saveScrollFor(curHash);
+  saveSnapshotFor(curHash);
+  let kind = 'fresh';
+  if (navIndex > 0 && newHash === navStack[navIndex - 1]) { kind = 'back'; navIndex--; }
+  else if (navIndex < navStack.length - 1 && newHash === navStack[navIndex + 1]) { kind = 'forward'; navIndex++; }
+  else { navStack.length = navIndex + 1; navStack.push(newHash); navIndex++; }
+  curHash = newHash;
+  navKind = kind;
+  pendingRestoreY = kind !== 'fresh' && scrollMem.has(newHash) ? scrollMem.get(newHash) : null;
+  try { await route(); } finally { navKind = 'fresh'; }
+  applyPendingScroll();
 }
 
 /* ================= ROUTER ================= */
@@ -1749,7 +1984,14 @@ async function route() {
   renderFavRail();
   // PWA: cache the app shell so repeat visits open instantly
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
-  window.addEventListener('hashchange', () => route());
+  bindPlayerHistory();
+  let scrollTimer = null;
+  window.addEventListener('scroll', () => {
+    if (restoringScroll || scrollTimer) return;
+    scrollTimer = setTimeout(() => { scrollTimer = null; if (!restoringScroll) saveScrollFor(curHash); }, 120);
+  }, { passive: true });
+  window.addEventListener('pagehide', () => saveScrollFor(curHash));
+  window.addEventListener('hashchange', onHashNav);
   await route();
 
   // footer taxonomy links; fall back to the static chip lists when the API is down

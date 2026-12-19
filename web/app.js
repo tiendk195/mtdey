@@ -908,19 +908,47 @@ async function renderCatalog(params) {
   await loadCatalogPage(true);
 }
 
+// Genre list is fetched once from phimapi taxa and cached for the session:
+// renderFilters stays synchronous, the #fGenre row fills in when it arrives.
+let genreCache = null, genrePromise = null;
+function ensureGenres() {
+  if (genreCache) return Promise.resolve(genreCache);
+  if (!genrePromise) {
+    genrePromise = API.taxa('the-loai').then(items => { genreCache = items; return items; }).catch(() => { genreCache = []; return []; });
+  }
+  return genrePromise;
+}
+function genreChipsHTML() {
+  return `<span class="sep">Thể loại:</span>`
+    + `<button class="chip ${!catState.category ? 'on' : ''}" data-k="category" data-v="" data-name="">Tất cả thể loại</button>`
+    + (genreCache || []).map(g => `<button class="chip ${catState.category === g.slug ? 'on' : ''}" data-k="category" data-v="${esc(g.slug)}" data-name="${esc(g.name)}">${esc(g.name)}</button>`).join('');
+}
+
 function renderFilters() {
   const y = new Date().getFullYear();
   const years = [y, y - 1, y - 2, y - 3, y - 4];
   $('#filters').innerHTML = `
     <div class="chips" id="fType">${TYPE_CHIPS.map(([s, n]) => `<button class="chip ${s === catState.type ? 'on' : ''}" data-k="type" data-v="${s}">${n}</button>`).join('')}</div>
     <div class="chips" id="fCountry"><button class="chip ${!catState.country ? 'on' : ''}" data-k="country" data-v="">Tất cả quốc gia</button>${COUNTRY_CHIPS.map(([s, n]) => `<button class="chip ${s === catState.country ? 'on' : ''}" data-k="country" data-v="${s}">${n}</button>`).join('')}</div>
+    <div class="chips" id="fGenre">${genreChipsHTML()}</div>
     <div class="chips" id="fYear"><button class="chip ${!catState.year ? 'on' : ''}" data-k="year" data-v="">Mọi năm</button>${years.map(v => `<button class="chip ${String(v) === catState.year ? 'on' : ''}" data-k="year" data-v="${v}">${v}</button>`).join('')}</div>
     <div class="chips" id="fSort"><span class="sep">Sắp xếp:</span>${[['new', 'Mới nhất'], ['year-desc', 'Năm ↓'], ['year-asc', 'Năm ↑']].map(([s, n]) => `<button class="chip ${s === catState.sort ? 'on' : ''}" data-k="sort" data-v="${s}">${n}</button>`).join('')}</div>`;
-  $$('#filters .chip').forEach(b => b.onclick = () => {
+  // delegated clicks: survive the async genre-row refill without rebinding
+  $('#filters').onclick = e => {
+    const b = e.target.closest && e.target.closest('.chip');
+    if (!b) return;
     const q = { type: catState.type, country: catState.country, category: catState.category, year: catState.year, sort: catState.sort, catname: catState.catname };
     q[b.dataset.k] = b.dataset.v;
     if (b.dataset.k === 'type' && catState.country) q.country = catState.country;
+    if (b.dataset.k === 'category') q.catname = b.dataset.name || '';
     setHash('#/ds?' + qs(q));
+  };
+  ensureGenres().then(() => {
+    const el = $('#fGenre');
+    if (!el || $('#view-catalog').hidden) return;
+    el.innerHTML = genreChipsHTML();
+    const on = el.querySelector('.chip.on');
+    if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
   });
 }
 

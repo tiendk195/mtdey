@@ -1,5 +1,5 @@
 # Render Blueprint — MTDEY
-# Pure static site (HTML/CSS/JS, no build, no backend): the viewer's browser
+# Static site (HTML/CSS/JS, no build) plus a tiny stdlib proxy service: the viewer's browser
 # calls the movie APIs phimapi.com / phim.nguonc.com directly (both send CORS: *)
 # and loads posters from phimimg.com; m3u8 streams also play straight from the CDN
 # (phimapi / nguonc need no rewrites). RoPhim has no CORS headers on its API, so
@@ -12,8 +12,9 @@ services:
     runtime: static
     staticPublishPath: ./web
     routes:
-      # Same-origin proxy for RoPhim (rophimz.vc) so the browser can call its
-      # API (no CORS headers) and read movie pages: /ro/<path> -> rophimz.vc/<path>
+      # Fallback fast-path for RoPhim: same-origin rewrite to the current domain.
+      # The primary resilience path is the minhtiendey-proxy service below, which
+      # follows domain moves automatically; this rewrite stays as an instant fallback.
       - type: rewrite
         source: /ro/*
         destination: https://rophimz.vc/*
@@ -58,3 +59,19 @@ services:
       - path: /manifest.webmanifest
         name: Cache-Control
         value: public, max-age=86400
+  # Self-learning proxy for RoPhim: RoPhim's API has no CORS headers and its
+  # domain moves (rophimz.id -> rophimz.vc in Dec 2026). This service tries the
+  # DOMAINS candidates in order, follows redirects server-side and remembers
+  # the live host, so a domain move needs no client change. The app tries the
+  # static /ro rewrite first and falls back to this service (see RO_BASES).
+  - type: web
+    name: minhtiendey-proxy
+    runtime: python
+    rootDir: proxy
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: DOMAINS
+        value: rophimz.vc,rophimz.id

@@ -25,7 +25,23 @@ const stripHtml = (s) => String(s || '').replace(/<br\s*\/?>/gi, '\n').replace(/
 const qs = (o) => Object.keys(o).filter(k => o[k] !== '' && o[k] != null).map(k => k + '=' + encodeURIComponent(o[k])).join('&');
 const initial = (n) => (String(n || '?').trim()[0] || '?').toUpperCase();
 const CDN = 'https://phimimg.com';
-const RO_BASE = '/ro'; // same-origin proxy to rophimz.vc (render.yaml rewrite)
+const RO_PROXY = 'https://minhtiendey-proxy.onrender.com';
+const RO_BASES = ['/ro', RO_PROXY]; // static rewrite first (fast), proxy service second (survives domain moves)
+let roBaseGood = '/ro';
+async function jgetRO(path) {
+  let lastErr;
+  for (const b of [...new Set([roBaseGood, ...RO_BASES])]) {
+    try { const j = await jget(b + path); roBaseGood = b; return j; } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+async function fetchTextRO(path) {
+  let lastErr;
+  for (const b of [...new Set([roBaseGood, ...RO_BASES])]) {
+    try { const t = await fetchText(b + path); roBaseGood = b; return t; } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
 const RO_EMBED = 'https://api.clubc.org/embed/';
 const img = (u) => {
   if (!u) return '';
@@ -285,14 +301,14 @@ function rscMovie(html, slug) {
 
 const RO = {
   async search(q) {
-    const j = await jget(`${RO_BASE}/baseapi/api/v1/movies/search?keyword=${encodeURIComponent(q)}`);
+    const j = await jgetRO(`/baseapi/api/v1/movies/search?keyword=${encodeURIComponent(q)}`);
     return (j.result || []).map(normRO);
   },
   async home() {
     const [hot, lists, weekly] = await Promise.allSettled([
-      jget(`${RO_BASE}/baseapi/api/v1/movies/hot`),
-      jget(`${RO_BASE}/baseapi/api/v1/lists/homepageLists?page=1&limit=6`),
-      jget(`${RO_BASE}/baseapi/api/v1/movies/view-weekly`)
+      jgetRO('/baseapi/api/v1/movies/hot'),
+      jgetRO('/baseapi/api/v1/lists/homepageLists?page=1&limit=6'),
+      jgetRO('/baseapi/api/v1/movies/view-weekly')
     ]);
     const sections = [];
     if (hot.status === 'fulfilled') sections.push({ title: 'Phim đang hot', items: (hot.value.result || []).map(normRO) });
@@ -304,10 +320,10 @@ const RO = {
     return sections.filter(s => s.items.length);
   },
   async detail(slug) {
-    const movie = rscMovie(await fetchText(`${RO_BASE}/phim/${encodeURIComponent(slug)}`), slug);
+    const movie = rscMovie(await fetchTextRO(`/phim/${encodeURIComponent(slug)}`), slug);
     if (!movie) throw new Error('not found');
     let eps = [];
-    try { eps = await jget(`${RO_BASE}/baseapi/api/v1/episodes/by-idMovie/${movie.id}`); } catch (e) { /* no episodes */ }
+    try { eps = await jgetRO(`/baseapi/api/v1/episodes/by-idMovie/${movie.id}`); } catch (e) { /* no episodes */ }
     return normDetailRO(movie, eps);
   }
 };
@@ -2012,6 +2028,7 @@ async function route() {
   renderFavRail();
   // PWA: cache the app shell so repeat visits open instantly
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+  fetch(RO_PROXY + '/healthz', { mode: 'no-cors', cache: 'no-store' }).catch(() => { }); // wake the proxy early (free tier sleeps when idle)
   bindPlayerHistory();
   let scrollTimer = null;
   window.addEventListener('scroll', () => {

@@ -41,7 +41,7 @@ providers: [
 
 ### RoPhim (relay-friendly source)
 
-RoPhim (`rophimz.vc`) is an optional extra source reachable through networks where the main stream CDNs are blocked (for example iCloud Private Relay). It has no CORS headers, so `render.yaml` rewrites `/ro/*` to `https://rophimz.vc/*` and the app talks to its own origin:
+RoPhim (`rophimz.vc`) is an optional extra source reachable through networks where the main stream CDNs are blocked (for example iCloud Private Relay). It has no CORS headers, so the app reaches it through two paths tried in order: (1) the `/ro/*` static rewrite to the current domain in `render.yaml` (fast path), and (2) the `minhtiendey-proxy` service (`proxy/server.py`, Python stdlib only), which tries the candidate domains from its `DOMAINS` env var, follows redirects server-side and remembers the live host — so when RoPhim moves domains again (it moved from `rophimz.id` to `rophimz.vc` in Dec 2026), the RoPhim tab keeps working without a code change. **Blueprint note:** sync/apply the blueprint once in the Render dashboard so Render creates the `minhtiendey-proxy` service; until then the app simply uses the static `/ro` rewrite. If Render assigns the proxy a different URL than `https://minhtiendey-proxy.onrender.com`, update `RO_PROXY` in `web/app.js`:
 
 - `#/rophim` lists hot movies (`/ro/baseapi/api/v1/movies/hot`).
 - Detail pages use prefixed slugs (`#/phim/ro:<slug>`): the movie object is read from the Next.js RSC payload of `/ro/phim/<slug>`, episodes come from `/ro/baseapi/api/v1/episodes/by-idMovie/<id>`.
